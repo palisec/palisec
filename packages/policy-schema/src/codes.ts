@@ -26,6 +26,10 @@ export const REASON_CODES = {
   PS_ASSET_002: "Transfer tax above the policy maximum",
   PS_ASSET_003: "Simulated balance changes do not match the declared intent",
   PS_APPROVAL_001: "Unlimited or oversized approval to a non-allowlisted spender",
+  // , recovery provider (schema 1.2).
+  PS_RECOVERY_001: "Agent is not recoverable with the recovery provider",
+  PS_RECOVERY_002: "recovery checkpoint is too old",
+  PS_RECOVERY_003: "recovery provider data unavailable",
 } as const;
 
 export type ReasonCode = keyof typeof REASON_CODES;
@@ -53,4 +57,7 @@ export const RETRYABLE: Record<ReasonCode, boolean> = {
   PS_ASSET_002: false,
   PS_ASSET_003: false,
   PS_APPROVAL_001: false,
+  PS_RECOVERY_001: false,
+  PS_RECOVERY_002: false,
+  PS_RECOVERY_003: true,
 };
