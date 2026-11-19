@@ -10,6 +10,16 @@ export const metadata: Metadata = {
 
 const ENTRIES = [
   {
+    version: "1.3.0",
+    date: "2026-11-20",
+    tag: "recovery provider integration",
+    changes: [
+      "Detect a Palisec agent: a public page with the co-signer addresses, the exact on-chain rule (a Safe with three owners including the Palisec co-signer, threshold 2, only the 4337 module, no guard) and a reference function, so the recovery provider and anyone else can show an \"Enforced by Palisec\" badge from chain data alone.",
+      "Policy schema 1.2: an optional rule that the agent must be recoverable with the recovery provider (workflow set, active, linked to the account, a checkpoint no older than the policy allows, optionally a guardian), read from the recovery provider's contract before each decision and applied by both engines. New reason codes PS_RECOVERY_001 (not recoverable), PS_RECOVERY_002 (checkpoint too old) and PS_RECOVERY_003 (the recovery provider unavailable: deny or review, never allow). Off by default; turning it off waits out the loosening delay.",
+      "Agent pages show recovery status (recoverable, last checkpoint in UTC, checkpoints, guardians, link to the agent with the recovery provider), read live; anything unreadable shows Unknown.",
+    ],
+  },
+  {
     version: "1.2.0",
     date: "2026-11-19",
     tag: "Loosening delay and asset safety",
