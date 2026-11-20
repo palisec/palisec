@@ -31,6 +31,7 @@ const LABEL: Record<string, string> = {
   emergency_lift: "Emergency stop lift",
   delay_change: "Shorter delay",
   agent_recovery: "Agent's recovery workflow change",
+  mandate_envelope: "Mandate envelope loosening",
 };
 
 function left(ms: number) {
