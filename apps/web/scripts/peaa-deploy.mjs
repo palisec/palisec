@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * deploys PolicyEnforcedRegistry with the deterministic deployer (CREATE2, same address on any
+ * Policy publishing: deploys PolicyEnforcedRegistry with the deterministic deployer (CREATE2, same address on any
  * chain), then funds the publisher key. The deployer key is read from the company key file outside the
  * repository and is never printed.
  *

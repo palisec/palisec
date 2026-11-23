@@ -203,9 +203,9 @@ export interface Environment {
   paused_agents: string[];
   /** Simulation of this exact operation; absent or null means unavailable (fails closed). */
   asset_simulation?: AssetSimulation | null;
-  /** the agent's recovery workflow; absent or null means unavailable (fails closed when required). */
+  /** Recovery provider: the agent's recovery workflow; absent or null means unavailable (fails closed when required). */
   recovery?: RecoveryStatus | null;
-  /** the account's value; absent or null means unavailable (fails closed when a loss limit is on). */
+  /** Loss limits: the account's value; absent or null means unavailable (fails closed when a loss limit is on). */
   loss_snapshot?: LossSnapshot | null;
 }
 

@@ -44,7 +44,7 @@ export interface IntentInput {
   data: `0x${string}`;
   gas_limit: number;
   deadline: number;
-  /** , optional: what the operation spends (at most) and receives (quoted), per token. */
+  /** Asset safety, optional: what the operation spends (at most) and receives (quoted), per token. */
   asset_intent?: AssetIntent;
 }
 
@@ -115,7 +115,7 @@ async function liveEnvironment(
       ? simulateOperation({ chainId: input.chain_id, account: simulateFrom, to: input.to, valueWei: BigInt(input.value_wei), data: input.data, gasLimit: input.gas_limit })
       : null,
     recovery && chainEnabled ? memberAddresses(recovery.orgId).then((m) => readRecovery(input.chain_id, recovery.account, recovery.workflowId, m)) : null,
-    // the account's value and the window's peak, measured now (only for policies with a loss limit).
+    // Loss limits: the account's value and the window's peak, measured now (only for policies with a loss limit).
     loss ? takeSnapshot(loss, now, { record: recordLoss }) : null,
   ]);
   if (sim) logEvent("info", "asset_sim.done", { chain_id: input.chain_id, ms: sim.ms, available: sim.sim !== null });
@@ -128,7 +128,7 @@ async function liveEnvironment(
     emergency_stop: emergencyStop,
     paused_agents: pausedAgents,
     ...(simulate ? { asset_simulation: sim?.sim ?? null } : {}),
-    // only read (and passed) when the policy requires recovery provider.
+    // Recovery provider: only read (and passed) when the policy requires recovery provider.
     ...(recovery ? { recovery: toEngineInput(up ?? null) } : {}),
     ...(loss ? { loss_snapshot: lossSnap } : {}),
   };
@@ -171,7 +171,7 @@ export async function testDraft(doc: Record<string, unknown>, body: Record<strin
   void _g;
   const intent: Intent = { ...base, agent_id: "draft_test", from: getAddress(account.address) };
   if (assetSafetyOn(policy)) intent.asset_intent = declaredIntent(declared ?? null, input.to, input.value_wei, input.data);
-  // a draft with a loss limit is tested against the account's value now (read-only, nothing recorded).
+  // Loss limits: a draft with a loss limit is tested against the account's value now (read-only, nothing recorded).
   const lossTarget = lossLimitOn(policy) ? { orgId: "", policyUuid: "", chainId: input.chain_id, account: intent.from, policy } : null;
   const { env } = await liveEnvironment(input, now, false, [], simulationNeeded(policy) ? intent.from : null, null, lossTarget, false);
   const { result, checks } = finish(evaluateDual(policy, intent, { reservations: [], seen_request_ids: [], calldata_seen: {}, intent_seen: {} }, env, reportEngine), input.chain_id);
@@ -269,7 +269,7 @@ export interface DecisionResponse {
   message: string;
   checks: CheckResult[];
   dry_run: boolean;
-  /** EIP-712 decision receipt (draft ERC Policy-Enforced Agent Accounts), for opted-in accounts. */
+  /** Policy publishing: EIP-712 decision receipt (draft ERC Policy-Enforced Agent Accounts), for opted-in accounts. */
   receipt?: ReceiptJson | null;
 }
 
@@ -311,13 +311,13 @@ export async function createOperation(
   idempotencyKey: string | null,
 ): Promise<{ status: number; body: DecisionResponse; replayed: boolean; meter: Meter | null }> {
   const p = await prepare(agent, input);
-  // one mainnet decision is metered before it is recorded (402 PS_CREDIT_001 when nothing is
+  // Billing: one mainnet decision is metered before it is recorded (402 PS_CREDIT_001 when nothing is
   // left); the unit is given back below if no decision is recorded. The evaluation itself is unchanged.
   const meter = await meterDecision(agent, input.request_id);
   try {
     const res = await recordOperation(agent, input, idempotencyKey, p);
     if (res.replayed) await unmeterDecision(agent, meter, input.request_id);
-    // the first decision that hits the loss limit pauses everything that adds risk until the owner resets.
+    // Loss limits: the first decision that hits the loss limit pauses everything that adds risk until the owner resets.
     const code = res.body.reason_code;
     if (!res.replayed && p.policy && p.policyUuid && lossLimitOn(p.policy) && (code === "PS_LOSS_001" || code === "PS_LOSS_002"))
       await latch({ orgId: agent.orgId, policyUuid: p.policyUuid, chainId: input.chain_id, account: agent.account, policy: p.policy }, code, { operation_id: res.body.operation_id, source: "decision" }).catch((e) =>

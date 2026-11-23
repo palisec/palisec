@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * mainnet proof on the mandate demo smart account 0x9aEC…170c (keys outside the repo, never printed):
+ * Policy publishing mainnet demo on the mandate demo smart account 0x9aEC…170c (keys outside the repo, never printed):
  *   allow      owner: allow the registry's declare() in the mandate envelope and the policy (two loosenings, 60 min)
  *   declare    agent: the Safe calls registry.declare(co-signer, publisher, receipt signer) through Palisec (co-signed)
  *   sync       publish the account's commitments now (POST /v1/public/peaa/sync)

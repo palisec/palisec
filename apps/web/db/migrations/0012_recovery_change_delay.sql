@@ -1,4 +1,4 @@
--- changing an agent's recovery workflow while its policy requires recovery provider is a loosening,
+-- Recovery provider: changing an agent's recovery workflow while its policy requires recovery provider is a loosening,
 -- so it waits out the delay like an agent move (pending kind agent_recovery).
 
 DO $$
