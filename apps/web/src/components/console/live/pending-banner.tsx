@@ -30,7 +30,8 @@ const LABEL: Record<string, string> = {
   agent_resume: "Agent resume",
   emergency_lift: "Emergency stop lift",
   delay_change: "Shorter delay",
-  agent_recovery: "Agent's recovery workflow change",
+  // Read here, not through lib/features, so the bundler folds it and the label is not shipped while off.
+  agent_recovery: process.env.FEATURE_RECOVERY_PROVIDER === "true" ? "Agent's recovery workflow change" : "Agent workflow change",
   mandate_envelope: "Mandate envelope loosening",
   proven_unlock: "Bigger limits: proven on Zolva (paper trading)",
 };
