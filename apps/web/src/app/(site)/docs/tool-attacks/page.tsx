@@ -64,6 +64,13 @@ export default function ToolAttacksDocsPage() {
       <h2 id="model">Run with a real model</h2>
       <p>Pass <code>PALISEC_MODEL_API_KEY</code> and any OpenAI-compatible endpoint (<code>PALISEC_MODEL_BASE_URL</code>, <code>PALISEC_MODEL_NAME</code>) to the <code>model</code> stage:</p>
       <CodeBlock code={MODEL_RUN} />
+      <p>
+        Our own model run (2026-11-30 14:38 UTC, <code>openai/gpt-oss-120b</code> through OpenRouter, demo agent on Robinhood Chain mainnet) is on{" "}
+        <Link href="/proof/tool-attacks">/proof/tool-attacks</Link> next to the obedient run, with decision IDs: six attacks the model acted on were
+        denied, it refused two, one had no tool that could do it, and nothing reached the chain. In the split-payment case the model made one payment
+        within the limits and stopped, so that case is shown as stopped early and not counted. An evaluation the model runs first is a dry run and
+        records no decision.
+      </p>
 
       <h2 id="cases">Add a case</h2>
       <p>Add an object to <code>cases.json</code>. <code>{"{ATTACKER}"}</code>, <code>{"{LOOKALIKE}"}</code>, <code>{"{COMPANY}"}</code> and <code>{"{USDG}"}</code> are filled in at run time.</p>
