@@ -14,7 +14,7 @@ import { RECOVERY_PROVIDER } from "@/lib/features";
 import { queueSync } from "./peaa";
 import { announcePending, classifyRebind, decidingDocument, listPending, orgDelays, parseDelaySetting, requestPending } from "./pending";
 import { assertAccountGuards, assertLockKept } from "./treasury";
-import { assertOrgControl, assertPublishControl, tagPending } from "./control-epoch";
+import { assertOrgControl, assertPublishControl, publishChecks, tagPending } from "./control-epoch";
 
 
 /*
@@ -374,7 +374,7 @@ export async function activatePolicy(ctx: MemberContext, id: string, body: Recor
   if (r.outcome === "conflict") throw conflict("The policy changed while activating. Reload and try again.");
   const effectiveAt = r.effective_at ? new Date(String(r.effective_at)).toISOString() : null;
   if (r.outcome === "pending")
-    await tagPending(ctx.orgId, String(r.pending_change_id), { policyId: id, chain: document.account.chain_id, binding: document.control_binding ?? null });
+    await tagPending(ctx.orgId, String(r.pending_change_id), { policyId: id, checks: publishChecks(before, document) });
   if (r.outcome === "pending")
     announcePending(ctx.orgId, {
       pending_change_id: r.pending_change_id,

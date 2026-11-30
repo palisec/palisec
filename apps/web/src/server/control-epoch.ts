@@ -6,6 +6,9 @@ import { CHAINS, chainTransport, type ChainId } from "./config";
 import { db } from "./db";
 import { HttpError, logEvent } from "./http";
 import { MAINNET } from "@/lib/networks";
+import { parseTag, publishChecks, staleOf, tagFor, targetKey, targetsOf, type Checked, type Live } from "@/lib/control-epoch-check";
+
+export { publishChecks };
 
 /*
  * Control binding (schema 1.7): owner-side authority bound to a Department of Jazz Standard No. 1 control
@@ -124,61 +127,30 @@ export async function assertOrgControl(ctx: MemberContext, opts: { except?: stri
   for (const b of await boundPolicies(ctx.orgId)) if (b.id !== opts.except) await assertController(ctx, b.doc.account.chain_id, b.doc.control_binding!);
 }
 
-/** Per bound policy: the binding and fingerprint verified when a change was queued (null: the change removes it). */
-type EpochTag = Record<string, { chain: number; binding: ControlBinding } | null>;
-
 /**
  * Tags a queued change with the control epoch it was checked in: the published bindings (which the caller has just
- * verified against the resolver), never a later read. `override`: the policy being published and its new binding.
+ * verified against the resolver), never a later read. `override`: the policy being published and what it was checked against.
  */
-export async function tagPending(orgId: string, pendingId: string, override?: { policyId: string; chain: number; binding: ControlBinding | null }) {
-  const tag: EpochTag = {};
-  for (const b of await boundPolicies(orgId)) tag[b.id] = { chain: b.doc.account.chain_id, binding: b.doc.control_binding! };
-  if (override) tag[override.policyId] = override.binding ? { chain: override.chain, binding: override.binding } : null;
-  if (Object.keys(tag).length)
-    await db()`UPDATE pending_changes SET control_epoch = ${JSON.stringify(tag)} WHERE id = ${pendingId}::uuid AND org_id = ${orgId}::uuid`;
+export async function tagPending(orgId: string, pendingId: string, override?: { policyId: string; checks: Checked[] }) {
+  const bound = (await boundPolicies(orgId)).map((b) => ({ id: b.id, checked: { chain: b.doc.account.chain_id, binding: b.doc.control_binding! } }));
+  const tag = tagFor(bound, override);
+  if (tag) await db()`UPDATE pending_changes SET control_epoch = ${JSON.stringify(tag)} WHERE id = ${pendingId}::uuid AND org_id = ${orgId}::uuid`;
 }
 
 /**
  * Of an organization's due changes, the ones that must not apply: queued in another control epoch (a binding's live
- * fingerprint differs from the one verified at queueing), untagged while the organization is bound, or queued
- * before a policy was bound. Null when a resolver cannot be read: then nothing applies.
+ * fingerprint differs from the one verified at queueing), untagged while the organization is bound, or not checked
+ * against a policy's current binding. Null when a resolver cannot be read: then nothing applies.
  */
 export async function staleChanges(orgId: string, rows: { id: string; control_epoch: string | null }[]): Promise<string[] | null> {
-  const bound = await boundPolicies(orgId);
-  const cache = new Map<string, ControlStatus | null>();
-  const stale: string[] = [];
-  for (const r of rows) {
-    let tag: EpochTag | null = null;
-    try {
-      tag = r.control_epoch ? (JSON.parse(r.control_epoch) as EpochTag) : null;
-    } catch {
-      tag = null;
-    }
-    if (!tag || typeof tag !== "object") {
-      if (bound.length) stale.push(r.id);
-      continue;
-    }
-    const t = tag;
-    if (bound.some((b) => !(b.id in t))) {
-      stale.push(r.id);
-      continue;
-    }
-    let ok = true;
-    for (const e of Object.values(t)) {
-      if (!e) continue;
-      const key = `${e.chain}:${e.binding.resolver}:${e.binding.token}:${e.binding.token_id}`.toLowerCase();
-      if (!cache.has(key)) cache.set(key, await readControl(e.chain, e.binding));
-      const live = cache.get(key);
-      if (!live) return null;
-      if (!live.guarded || live.fingerprint !== e.binding.fingerprint.toLowerCase()) {
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) stale.push(r.id);
+  const bound = (await boundPolicies(orgId)).map((b) => ({ id: b.id, checked: { chain: b.doc.account.chain_id, binding: b.doc.control_binding! } }));
+  const parsed = rows.map((r) => ({ id: r.id, tag: parseTag(r.control_epoch) }));
+  const live = new Map<string, Live>();
+  for (const c of targetsOf(parsed.map((r) => r.tag))) {
+    const k = targetKey(c);
+    if (!live.has(k)) live.set(k, await readControl(c.chain, c.binding));
   }
-  return stale;
+  return staleOf(parsed, bound, live);
 }
 
 /** Changes made without a member (holder mandates): only while control is unchanged and readable. */
