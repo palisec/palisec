@@ -20,6 +20,7 @@ const ENTRIES = [
       "A call from the account to itself that enables or disables a Safe module, sets a guard, module guard or fallback handler, or changes owners or the threshold is denied with PS_SAFE_001 in both engines, on every schema version, unless a schema 1.7 policy lists that kind in account_config.",
       "Imported deny lists: New Jazz City's poisoner feed is imported hourly as an extra deny source. A transfer, approval or call naming a listed address is PS_POLICY_003. A wrong, poisoned or unavailable feed is refused and the last good list stays; imports only add entries.",
       "Mainnet fork tests against both v1.2 resolvers: an account sold, sold and bought back, a Safe root rotating an owner, an EIP-7702 holder re-delegated, standing approvals at a sale, and a module enabled on a Safe root.",
+      "Python SDK 0.4.11 and the ERC-8511 library know the three new reason codes. The tool attack suite has a model-driven mode for any OpenAI-compatible API (/docs/tool-attacks#model).",
     ],
   },
   {

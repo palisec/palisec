@@ -74,7 +74,7 @@ check("create policy draft", r.status === 201 && r.body.status === "draft", r.bo
 const policyId = r.body.id;
 check("duplicate policy key is refused", (await call("POST", "/policies", { cookie: o.cookie, body: { name: "x", policy_key: "treasury_bot", chain_id: CHAIN, account: ACCOUNT } })).status === 409);
 
-check("new policies start at the latest schema with asset safety on and token spend present but off", r.body.draft?.schema_version === "1.6" && r.body.draft?.asset_safety?.enabled === true && r.body.draft?.token_spend?.enabled === false, r.body.draft);
+check("new policies start at the latest schema with asset safety on and token spend present but off", r.body.draft?.schema_version === "1.7" && r.body.draft?.asset_safety?.enabled === true && r.body.draft?.token_spend?.enabled === false, r.body.draft);
 {
   // A policy that was never activated can be deleted (with confirm); the audit trail records it.
   const d = await call("POST", "/policies", { cookie: o.cookie, body: { name: "Throwaway", policy_key: "throwaway_draft", chain_id: CHAIN, account: ACCOUNT } });

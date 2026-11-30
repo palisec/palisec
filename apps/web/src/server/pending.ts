@@ -4,7 +4,7 @@ import type { MemberContext } from "./access";
 import { db, type Row } from "./db";
 import { afterChange } from "./events";
 import { BadRequest, HttpError, logEvent } from "./http";
-import { assertOrgControl, liveEpoch, tagPending } from "./control-epoch";
+import { assertOrgControl, staleChanges, tagPending } from "./control-epoch";
 
 /*
  * Loosening delay. Changes that weaken an organization's rules wait in pending_changes; the
@@ -41,23 +41,25 @@ export async function applyDue(orgId: string | null): Promise<Row[]> {
     // Control binding: an organization whose bound account changed control (or cannot be read) applies nothing;
     // its changes stay pending until the current controller publishes again.
     const due = orgId
-      ? await db()`SELECT DISTINCT org_id FROM pending_changes WHERE org_id = ${orgId}::uuid AND state = 'pending' AND effective_at <= now()`
-      : await db()`SELECT DISTINCT org_id FROM pending_changes WHERE state = 'pending' AND effective_at <= now()`;
+      ? await db()`SELECT id::text AS id, org_id, control_epoch FROM pending_changes WHERE org_id = ${orgId}::uuid AND state = 'pending' AND effective_at <= now()`
+      : await db()`SELECT id::text AS id, org_id, control_epoch FROM pending_changes WHERE state = 'pending' AND effective_at <= now()`;
+    const byOrg = new Map<string, { id: string; control_epoch: string | null }[]>();
+    for (const r of due) byOrg.set(String(r.org_id), [...(byOrg.get(String(r.org_id)) ?? []), { id: String(r.id), control_epoch: r.control_epoch ?? null }]);
     const list: Row[] = [];
-    for (const { org_id } of due) {
-      const epoch = await liveEpoch(org_id);
-      if (epoch === null) {
+    for (const [org_id, rows] of byOrg) {
+      // A change queued in an earlier control epoch (before a sale, a Safe change, a re-delegation) never applies.
+      // The current controller's re-publish was checked against the current fingerprint, so it applies even though
+      // the active version still names the old one. A resolver that cannot be read holds everything.
+      const stale = await staleChanges(org_id, rows);
+      if (stale === null) {
         logEvent("warn", "pending.held_control_unreadable", { org_id });
         continue;
       }
-      // A change queued in an earlier control epoch (before a sale, a Safe change, a re-delegation) never applies.
-      // The current controller's re-publish carries the current epoch, so it applies even though the active
-      // version still names the old fingerprint.
-      if (epoch !== "")
+      if (stale.length)
         await db()`
           WITH c AS (
             UPDATE pending_changes SET state = 'cancelled', resolved_at = now(), resolution = 'control_changed'
-            WHERE org_id = ${org_id}::uuid AND state = 'pending' AND effective_at <= now() AND control_epoch IS DISTINCT FROM ${epoch}
+            WHERE org_id = ${org_id}::uuid AND state = 'pending' AND id = ANY(${stale}::uuid[])
             RETURNING id, org_id, kind
           )
           INSERT INTO audit_events (org_id, type, detail)
