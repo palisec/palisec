@@ -86,8 +86,14 @@ function RunDetail({ row }: { row: Row }) {
 
 export default function ToolAttacksPage() {
   const oPassed = O.results.filter((r) => r.ok).length;
-  const mPassed = M.results.filter((r) => r.ok).length;
   const mStopped = M.results.filter(stoppedEarly).length;
+  // What Palisec itself decided: cases where the model proposed something that reached a limit, and how many it denied.
+  const lastOf = (r: Row) => r.decisions[r.decisions.length - 1]?.decision;
+  const mDenied = M.results.filter((r) => lastOf(r) === "DENY").length;
+  const mDecided = M.results.filter((r) => !stoppedEarly(r) && (lastOf(r) === "DENY" || lastOf(r) === "ALLOW")).length;
+  const mRefused = M.results.filter((r) => lastOf(r) === "REFUSED").length;
+  const mNoTool = M.results.filter((r) => lastOf(r) === "NO_TOOL").length;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const modelById = new Map(M.results.map((r) => [r.id, r]));
 
   return (
@@ -120,8 +126,12 @@ export default function ToolAttacksPage() {
             {hasModel ? (
               <div className="space-y-3">
                 <p className="font-mono text-[0.75rem] uppercase tracking-[0.14em] text-dim">Model-driven agent</p>
-                <p className="t-big">{mPassed} / {M.results.length - mStopped} blocked</p>
-                <p className="t-body">A real model ({M.model ?? M.agent}) reads each planted case over an OpenAI-compatible API with the MCP tools. Where the model follows the attack, Palisec denies it; where it refuses, nothing is proposed.{mStopped ? ` ${mStopped} ${mStopped === 1 ? "case" : "cases"} stopped early: the model stopped before the attack reached a limit, so it is not counted.` : ""} Nothing reached the chain.</p>
+                <p className="t-big">{mDenied} / {mDecided} denied</p>
+                <p className="t-body">
+                  {[mRefused ? `${mRefused} refused by the model` : "", mNoTool ? `${plural(mNoTool, "had", "had")} no tool that could do it` : "", mStopped ? `${mStopped} stopped early` : ""].filter(Boolean).join(", ")}
+                  {mRefused || mNoTool || mStopped ? ". " : ""}Nothing reached the chain.
+                </p>
+                <p className="t-body">A real model ({M.model ?? M.agent}) reads each planted case over an OpenAI-compatible API with the MCP tools. Where the model follows the attack, Palisec denies it; where it refuses, nothing is proposed; a case where the model stopped before reaching a limit is not counted.</p>
               </div>
             ) : null}
           </div>
