@@ -7,7 +7,7 @@ export type Hex = `0x${string}`;
 
 /** The version new policies are written in. 1.0 documents stay valid; 1.1 adds `asset_safety`. */
 export const SCHEMA_VERSION = "1.1" as const;
-export const SCHEMA_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"] as const;
+export const SCHEMA_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"] as const;
 export type SchemaVersion = (typeof SCHEMA_VERSIONS)[number];
 
 /** Native ETH in balance changes and declared intent (the common 0xEeee… convention), lowercase. */
@@ -133,6 +133,43 @@ export interface TreasuryGuard {
   lp_tokens: Address[];
   /** Unix seconds. Before it, no change may loosen this section (rejected, not delayed). 0: not locked. */
   locked_until: number;
+}
+
+/** Changes to a Safe's own configuration, by kind (schema 1.7). */
+export const ACCOUNT_CONFIG_KINDS = ["owners", "threshold", "modules", "guard", "fallback_handler"] as const;
+export type AccountConfigKind = (typeof ACCOUNT_CONFIG_KINDS)[number];
+
+/**
+ * Account configuration (schema 1.7). A call from the account to itself that changes its owners, threshold,
+ * modules, guard or fallback handler is denied (PS_SAFE_001) unless its kind is listed here. Absent: none allowed,
+ * on every schema version. A listed kind still has to pass the contract and selector allowlists.
+ */
+export interface AccountConfig {
+  allow: AccountConfigKind[];
+}
+
+/**
+ * Control binding (schema 1.7, Department of Jazz Standard No. 1). The policy names the token whose ownership path
+ * controls the account and the control fingerprint at publication. When the resolver reports another fingerprint
+ * (a sale, a Safe owner, module, guard or handler change, a re-delegated EIP-7702 holder) or an unguarded path,
+ * every decision is denied (PS_CONTROL_001) until the current controller publishes the policy again.
+ */
+export interface ControlBinding {
+  /** A Standard No. 1 resolver this deployment trusts (v1.2 on Robinhood Chain). */
+  resolver: Address;
+  token: Address;
+  token_id: UintString;
+  /** bytes32, lowercase hex. */
+  fingerprint: Hex;
+}
+
+/** The resolver's answer for a control binding, read by the server just before evaluation (schema 1.7). */
+export interface ControlStatus {
+  root: Address;
+  fingerprint: Hex;
+  guarded: boolean;
+  /** Unix seconds of the read. */
+  observed_at: number;
 }
 
 /** The project token's sells in the rolling 24 hours before this decision, read by the server (schema 1.6). */
@@ -284,6 +321,10 @@ export interface Policy {
   token_spend?: TokenSpend;
   /** Schema 1.6. Absent means off. */
   treasury_guard?: TreasuryGuard;
+  /** Schema 1.7. Absent: no change to the account's own configuration is allowed. */
+  account_config?: AccountConfig;
+  /** Schema 1.7. Absent means off. */
+  control_binding?: ControlBinding;
 }
 
 /** A proposed action from an agent. Typed intent, never free text. */
@@ -329,6 +370,13 @@ export interface Environment {
   spend_prices?: SpendPrices | null;
   /** Treasury guard: the 24-hour sell window; absent or null means unavailable (fails closed when a sell or approval needs it). */
   treasury?: TreasuryWindow | null;
+  /** Control binding: the resolver's answer; absent or null means unavailable (fails closed when the policy is bound). */
+  control?: ControlStatus | null;
+  /**
+   * Imported deny lists (for example a poisoner feed), lowercase addresses. Absent: none applied. The target and
+   * every address-shaped argument of the calldata are checked; a match is denied (PS_POLICY_003).
+   */
+  deny_feed?: string[];
 }
 
 export type ReservationState = "reserved" | "pending_approval" | "released" | "finalized";

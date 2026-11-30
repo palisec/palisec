@@ -14,6 +14,7 @@ import { RECOVERY_PROVIDER } from "@/lib/features";
 import { queueSync } from "./peaa";
 import { announcePending, classifyRebind, decidingDocument, listPending, orgDelays, parseDelaySetting, requestPending } from "./pending";
 import { assertAccountGuards, assertLockKept } from "./treasury";
+import { assertOrgControl, assertPublishControl } from "./control-epoch";
 
 
 /*
@@ -152,6 +153,7 @@ export async function listMembers(ctx: MemberContext) {
 
 /** Adds a wallet address as a member, or changes its role. The person signs in with that wallet. */
 export async function upsertMember(ctx: MemberContext, body: Record<string, unknown>) {
+  await assertOrgControl(ctx); // Control binding: grants come only from the current controller
   const address = parseAddress(body.address);
   const role = body.role as Role;
   if (!ROLE_NAMES.includes(role)) throw new BadRequest(`role must be one of ${ROLE_NAMES.join(", ")}`);
@@ -353,6 +355,8 @@ export async function activatePolicy(ctx: MemberContext, id: string, body: Recor
   // Treasury guard: a locked guard is never loosened, here or by any other policy on the account.
   assertLockKept(before, document);
   await assertAccountGuards(ctx.orgId, document.account.chain_id, document.account.address, { replace: { policyId: id, document } });
+  // Control binding: only the current controller publishes a bound policy, with the current fingerprint.
+  await assertPublishControl(ctx, before, document);
   const summary = summarizeChanges(cls.changes);
   let r: Record<string, unknown>;
   try {
@@ -496,6 +500,7 @@ function optionalPolicyId(v: unknown): string | null {
 }
 
 export async function createAgent(ctx: MemberContext, body: Record<string, unknown>) {
+  await assertOrgControl(ctx); // Control binding: grants come only from the current controller
   const name = text(body.name, "name");
   const chain = chainId(body.chain_id);
   const account = parseAddress(body.account);
@@ -544,6 +549,7 @@ async function accountProtected(orgId: string, chain: number, account: string, e
 }
 
 export async function updateAgent(ctx: MemberContext, id: string, body: Record<string, unknown>) {
+  await assertOrgControl(ctx); // Control binding: grants come only from the current controller
   const [agent] = await db()`SELECT * FROM agents WHERE id = ${id}::uuid AND org_id = ${ctx.orgId}::uuid`;
   if (!agent) throw notFound("Agent");
   if (agent.status === "revoked") throw conflict("A revoked agent cannot be changed");
@@ -661,6 +667,7 @@ export async function setAgentStatus(ctx: MemberContext, id: string, to: "paused
 
 /** Creates a key for an agent. The secret is returned once and only its SHA-256 is stored. */
 export async function createCredential(ctx: MemberContext, agentId: string, body: Record<string, unknown>) {
+  await assertOrgControl(ctx); // Control binding: grants come only from the current controller
   const label = body.label === undefined ? "API key" : text(body.label, "label");
   const scopes = parseScopes(body.scopes);
   const chain = await agentChain(ctx.orgId, { agentId });
@@ -696,6 +703,7 @@ function parseScopes(v: unknown): Scope[] {
  * statement, so there is never a moment with both or neither. The new secret is returned once.
  */
 export async function rotateCredential(ctx: MemberContext, id: string) {
+  await assertOrgControl(ctx); // Control binding: grants come only from the current controller
   const chain = await agentChain(ctx.orgId, { credentialId: id });
   const secret = `${keyPrefixFor(chain ?? 0)}${randomHex(24)}`;
   const prefix = secret.slice(0, 16);

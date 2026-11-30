@@ -29,6 +29,7 @@ import { applyDue, cancelPending, orgDelays, requestPending } from "./pending";
 import { palisecSigner } from "./smart-accounts";
 import { canonicalJson, sha256Hex } from "./tokens";
 import { MAINNET } from "@/lib/networks";
+import { assertOrgControl, assertPolicyControl } from "./control-epoch";
 
 /*
  * Holder mandates. Holders of the mandate's token vote with gasless EIP-712 signatures on typed
@@ -95,6 +96,7 @@ export async function snapshotHolders(chainId: number, token: Address, startBloc
 // ---------------------------------------------------------------- owner side
 
 export async function createMandate(ctx: MemberContext, body: Record<string, unknown>) {
+  await assertOrgControl(ctx); // Control binding: holder-mandate rights come only from the current controller
   const slug = String(body.slug ?? "");
   if (!SLUG.test(slug)) throw new BadRequest("slug must be 3-48 characters of a-z, 0-9 and -");
   const name = typeof body.name === "string" && body.name.trim().length > 0 && body.name.trim().length <= 80 ? body.name.trim() : null;
@@ -147,6 +149,7 @@ export async function getMandate(ctx: MemberContext, id: string) {
 
 /** Envelope changes: tightening applies now; loosening waits out the delay (pending kind mandate_envelope). */
 export async function setEnvelope(ctx: MemberContext, id: string, body: Record<string, unknown>) {
+  await assertOrgControl(ctx);
   const errs = validateEnvelope(body.envelope);
   if (errs.length) throw new BadRequest(`envelope: ${errs[0]}`);
   const next = body.envelope as MandateEnvelope;
@@ -227,6 +230,8 @@ export async function createProposal(slug: string, body: Record<string, unknown>
   if (out) throw new HttpError(422, "PS_POLICY_001", `Outside the mandate's envelope: ${out}`);
   const current = await decidingDocument(m.policy_id);
   if (!current) throw new HttpError(409, "PS_POLICY_001", "The mandate's policy has no active version");
+  // Control binding: holder votes open only while the account's control is unchanged.
+  await assertPolicyControl(current.doc);
   const compiled = compileProposal(current.doc, change, m.envelope as MandateEnvelope);
   if (!compiled.ok) throw new HttpError(422, "PS_POLICY_001", compiled.reason);
   // Treasury guard: a vote cannot loosen a locked guard, so such a proposal never opens.
@@ -375,6 +380,8 @@ async function applyPassed(orgId: string, policyId: string, change: MandateChang
         coalesce((SELECT max(version) FROM policy_versions WHERE policy_id = p.id), 0) + 1 AS next
       FROM policies p LEFT JOIN policy_versions pv ON pv.policy_id = p.id AND pv.version = p.active_version WHERE p.id = ${policyId}::uuid`;
     if (!pol?.document || pol.disabled_at) throw new Error("the mandate's policy has no active version");
+    // Control binding: a passed vote applies only while control is unchanged (else it waits for a re-publish).
+    await assertPolicyControl(pol.document as Policy);
     const compiled = compileProposal(pol.document as Policy, change, envelope);
     if (!compiled.ok) throw new Error(compiled.reason);
     const next = Number(pol.next);

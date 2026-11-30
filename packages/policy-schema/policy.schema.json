@@ -41,7 +41,8 @@
         "1.3",
         "1.4",
         "1.5",
-        "1.6"
+        "1.6",
+        "1.7"
       ],
       "description": "1.0; 1.1 adds asset_safety; 1.2 recovery_provider; 1.3 loss_limit; 1.4 proven_record; 1.5 token_spend; 1.6 treasury_guard."
     },
@@ -533,6 +534,59 @@
           "minimum": 0,
           "maximum": 32503680000,
           "description": "Unix seconds; 0: not locked."
+        }
+      }
+    },
+    "account_config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allow"
+      ],
+      "description": "Schema 1.7: a call from the account to itself that changes its owners, threshold, modules, guard (or module guard) or fallback handler is denied (PS_SAFE_001) unless its kind is listed. Absent: none is allowed, on every schema version. A listed kind still has to pass the contract and selector allowlists.",
+      "properties": {
+        "allow": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "owners",
+              "threshold",
+              "modules",
+              "guard",
+              "fallback_handler"
+            ]
+          }
+        }
+      }
+    },
+    "control_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resolver",
+        "token",
+        "token_id",
+        "fingerprint"
+      ],
+      "description": "Schema 1.7: owner-side authority bound to a Department of Jazz Standard No. 1 control fingerprint. When the resolver reports another fingerprint (a sale, a Safe owner, module, guard or handler change, a re-delegated EIP-7702 holder) or an unguarded path, every decision is denied (PS_CONTROL_001) and no member may publish, queue or approve until the current controller publishes the policy again. An unreadable resolver fails closed (PS_STATE_001).",
+      "properties": {
+        "resolver": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$",
+          "description": "A Standard No. 1 resolver the deployment trusts."
+        },
+        "token": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]{40}$"
+        },
+        "token_id": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$"
         }
       }
     }

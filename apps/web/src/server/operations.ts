@@ -31,6 +31,8 @@ import { registryStopInput, signReceipt } from "./peaa";
 import { latch, lossLimitOn, safeReason, takeSnapshot, type LossTarget } from "./loss-limits";
 import { spendPrices, tokenSpendOn } from "./valuation";
 import { treasuryCapFor, treasuryOn, treasuryWindow } from "./treasury";
+import { readControl } from "./control-epoch";
+import { denyFeedInput } from "./deny-feed";
 import type { ReceiptJson } from "policy-enforced-accounts";
 
 /** How long an ALLOW can be used, and how long a request may wait for a human approver. */
@@ -253,6 +255,9 @@ async function prepare(agent: AgentContext, input: IntentInput): Promise<Prepare
   const accountStop = registryStopInput(input.chain_id, agent.account);
   // Treasury guard: the 24-hour sell window, read alongside the other inputs.
   const window = treasuryOn(policy) ? treasuryWindow(input.chain_id, agent.account, policy!) : null;
+  // Control binding (schema 1.7): the resolver's answer now; imported deny lists: the last good lists.
+  const control = policy?.control_binding ? readControl(policy.account.chain_id, policy.control_binding) : null;
+  const feed = denyFeedInput();
   const { env, feeWei } = await liveEnvironment(
     input, now, agent.emergencyStop, agent.agentStatus === "active" ? [] : [agent.agentId], simulationNeeded(policy) ? agent.account : null, simulateEveryCall(policy),
     policy?.recovery_provider?.require_recoverable === true ? { orgId: agent.orgId, account: agent.account, workflowId: agent.recoveryWorkflowId } : null,
@@ -266,6 +271,9 @@ async function prepare(agent: AgentContext, input: IntentInput): Promise<Prepare
   const stop = await accountStop;
   if (stop !== undefined) env.registry_stop = stop;
   if (window) env.treasury = await window;
+  if (control) env.control = await control;
+  const denied = await feed;
+  if (denied) env.deny_feed = denied;
   const { result, checks } = finish(evaluateDual(policy, intent, state, env, reportEngine), input.chain_id);
   const reserved = result.next_state.reservations.find((r) => r.request_id === input.request_id && r.state !== "released");
   return {

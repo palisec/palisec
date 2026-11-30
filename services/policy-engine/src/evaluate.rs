@@ -80,6 +80,22 @@ fn find_entry<'a>(policy: &'a Value, to_lower: &str) -> Res<Option<&'a Map<Strin
     Ok(None)
 }
 
+/// Safe configuration selectors and the kinds each one changes (a call from the account to itself).
+fn safe_config(sel: &str) -> Option<(&'static str, &'static [&'static str])> {
+    Some(match sel {
+        "0x0d582f13" => ("addOwnerWithThreshold", &["owners", "threshold"]),
+        "0xf8dc5dd9" => ("removeOwner", &["owners", "threshold"]),
+        "0xe318b52b" => ("swapOwner", &["owners"]),
+        "0x694e80c3" => ("changeThreshold", &["threshold"]),
+        "0x610b5925" => ("enableModule", &["modules"]),
+        "0xe009cfde" => ("disableModule", &["modules"]),
+        "0xe19a9dd9" => ("setGuard", &["guard"]),
+        "0xe068df37" => ("setModuleGuard", &["guard"]),
+        "0xf08a0323" => ("setFallbackHandler", &["fallback_handler"]),
+        _ => return None,
+    })
+}
+
 struct Run {
     checks: Vec<Value>,
     failed: Option<(String, String)>,
@@ -279,6 +295,31 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
         Ok(Fail("PS_PAUSED_001", "The account engaged its emergency stop on the registry. Nothing that adds risk is co-signed until the account lifts it.".into()))
     })?;
 
+    r.run("control", "Control of the account (Standard No. 1)", || {
+        use crate::asset::{bool_of, int_of, record_of, str_of};
+        let Some(bf) = p.get("control_binding").and_then(|b| b.get("fingerprint")).and_then(Value::as_str) else {
+            return Ok(Pass("The policy is not bound to a control fingerprint.".into()));
+        };
+        let raw = match env.get("control") {
+            None | Some(Value::Null) => return Ok(Fail("PS_STATE_001", "The account's control fingerprint could not be read, so the request fails closed.".into())),
+            v => record_of(v, "control")?,
+        };
+        let guarded = bool_of(raw.get("guarded"), "control.guarded")?;
+        let age = now - int_of(raw.get("observed_at"), "control.observed_at")?;
+        let fp = lower(str_of(raw.get("fingerprint"), "control.fingerprint")?);
+        const MAX: i64 = 60;
+        if age > MAX {
+            return Ok(Fail("PS_STATE_001", format!("The control read is {age}s old; maximum is {MAX}s.")));
+        }
+        if !guarded {
+            return Ok(Fail("PS_CONTROL_001", "The resolver reports this control path as unguarded, so no grant can be trusted.".into()));
+        }
+        if fp != lower(bf) {
+            return Ok(Fail("PS_CONTROL_001", format!("Control of the account changed since the policy was published (fingerprint {fp}). Grants from the earlier controller are refused until the current controller publishes the policy again.")));
+        }
+        Ok(Pass("Control fingerprint matches the published policy.".into()))
+    })?;
+
     r.run("chain", "Chain and account binding", || {
         let pc = pint(&["account", "chain_id"])?;
         if chain_id != pc {
@@ -296,6 +337,50 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
             return Ok(Fail("PS_POLICY_002", "Target is on the explicit denylist. Deny overrides allow.".into()));
         }
         Ok(Pass("No deny rule matched.".into()))
+    })?;
+
+    r.run("deny_feed", "Imported deny lists", || {
+        let feed = match env.get("deny_feed") {
+            None => return Ok(Pass("No imported deny list is applied.".into())),
+            Some(Value::Array(a)) if a.iter().all(Value::is_string) => a,
+            _ => return crate::asset::bad("deny_feed must be an array of strings"),
+        };
+        let set: std::collections::HashSet<String> = feed.iter().filter_map(Value::as_str).map(lower).collect();
+        if set.contains(&to_lower) {
+            return Ok(Fail("PS_POLICY_003", format!("Target {to_lower} is on an imported deny list.")));
+        }
+        let d = data.to_ascii_lowercase();
+        let mut i = 10;
+        while i + 64 <= d.len() {
+            let w = &d[i..i + 64];
+            if w.starts_with("000000000000000000000000") && w[24..].bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+                let a = format!("0x{}", &w[24..]);
+                if set.contains(&a) {
+                    return Ok(Fail("PS_POLICY_003", format!("The call names {a}, which is on an imported deny list.")));
+                }
+            }
+            i += 64;
+        }
+        Ok(Pass(format!("No address in the call is on the imported deny lists ({} entries).", set.len())))
+    })?;
+
+    r.run("account_config", "Changes to the account's own configuration", || {
+        let hit = match &selector {
+            Some(sel) if to_lower == lower(from) => safe_config(sel),
+            _ => None,
+        };
+        let Some((name, kinds)) = hit else {
+            return Ok(Pass("Not a change to the account's own configuration.".into()));
+        };
+        let allowed: Vec<&str> = match p.get("account_config").and_then(|a| a.get("allow")) {
+            Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let missing: Vec<&str> = kinds.iter().copied().filter(|k| !allowed.contains(k)).collect();
+        if !missing.is_empty() {
+            return Ok(Fail("PS_SAFE_001", format!("{name} changes the account's {}; the policy does not allow it.", missing.join(" and ").replacen('_', " ", 1))));
+        }
+        Ok(Pass(format!("{name} is a configuration change the policy allows ({}).", kinds.join(", "))))
     })?;
 
     let entry = find_entry(policy, &to_lower)?;

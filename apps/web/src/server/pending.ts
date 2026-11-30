@@ -4,6 +4,7 @@ import type { MemberContext } from "./access";
 import { db, type Row } from "./db";
 import { afterChange } from "./events";
 import { BadRequest, HttpError, logEvent } from "./http";
+import { assertOrgControl, orgControlIntact } from "./control-epoch";
 
 /*
  * Loosening delay. Changes that weaken an organization's rules wait in pending_changes; the
@@ -37,8 +38,20 @@ export type PendingKind = "policy_activation" | "agent_rebind" | "agent_resume" 
 /** Applies whatever is due for one organization (or all) and announces each application. */
 export async function applyDue(orgId: string | null): Promise<Row[]> {
   try {
-    const [{ applied }] = await db()`SELECT ps_apply_due(${orgId}::uuid) AS applied`;
-    const list = (applied ?? []) as Row[];
+    // Control binding: an organization whose bound account changed control (or cannot be read) applies nothing;
+    // its changes stay pending until the current controller publishes again.
+    const due = orgId
+      ? await db()`SELECT DISTINCT org_id FROM pending_changes WHERE org_id = ${orgId}::uuid AND state = 'pending' AND effective_at <= now()`
+      : await db()`SELECT DISTINCT org_id FROM pending_changes WHERE state = 'pending' AND effective_at <= now()`;
+    const list: Row[] = [];
+    for (const { org_id } of due) {
+      if (!(await orgControlIntact(org_id))) {
+        logEvent("warn", "pending.held_control_changed", { org_id });
+        continue;
+      }
+      const [{ applied }] = await db()`SELECT ps_apply_due(${org_id}::uuid) AS applied`;
+      list.push(...((applied ?? []) as Row[]));
+    }
     for (const a of list)
       afterChange(a.org_id, "policy.loosening_applied", {
         pending_change_id: a.id,
@@ -129,6 +142,8 @@ export async function requestPending(
   kind: Exclude<PendingKind, "policy_activation">,
   input: { agentId?: string; setting?: Record<string, unknown>; diff: PolicyChange[]; delaySeconds: number },
 ): Promise<{ outcome: "pending" | "already_pending"; pending_change_id: string; effective_at: string }> {
+  // Control binding: a change is queued only by the current controller of every bound account.
+  await assertOrgControl(ctx);
   const summary = summarizeChanges(input.diff);
   const [{ r }] = await db()`
     SELECT ps_request_pending(${ctx.orgId}::uuid, ${ctx.user.userId}::uuid, ${kind}, ${input.agentId ?? null}::uuid,

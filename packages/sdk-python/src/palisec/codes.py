@@ -37,6 +37,9 @@ REASON_CODES: dict[str, str] = {
     "PS_TREASURY_003": "Approval of the project token not allowed",
     "PS_TREASURY_004": "Liquidity removal blocked",
     "PS_TREASURY_005": "The treasury guard is locked: loosening is rejected",
+    "PS_SAFE_001": "Change to the account's owners, threshold, modules, guard or fallback handler not allowed",
+    "PS_CONTROL_001": "Control of the account changed: the current controller must publish the policy again",
+    "PS_POLICY_003": "Address on an imported deny list",
 }
 
 #: Whether a client may retry the same request after the condition clears.
@@ -75,4 +78,7 @@ RETRYABLE: dict[str, bool] = {
     "PS_TREASURY_003": False,
     "PS_TREASURY_004": False,
     "PS_TREASURY_005": False,
+    "PS_SAFE_001": False,
+    "PS_CONTROL_001": False,
+    "PS_POLICY_003": False,
 }
