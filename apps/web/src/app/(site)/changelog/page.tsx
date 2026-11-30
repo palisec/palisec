@@ -18,6 +18,7 @@ const ENTRIES = [
     changes: [
       "The optional recovery rule of policy schema 1.2 is named recovery_provider (require_recoverable inside it), and the PS_RECOVERY_001 to 003 messages name no provider. It stays off unless a deployment enables a recovery provider. Python SDK 0.4.12 carries the new messages.",
       "Migrations are known by their number, so renaming a migration file never runs it again.",
+      "TypeScript SDK @palisec/sdk 0.6.4 with policy schema 1.7 and the neutral recovery messages; the downloadable SDK files on palisec.tech are the current releases only.",
       "The source is public at github.com/palisec: a GitHub link next to X in the header, footer and menu, and source links on the developers, docs, SDK and proof pages.",
     ],
   },
