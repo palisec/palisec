@@ -16,3 +16,8 @@ paths = [
   '''^packages/policy-engine/fixtures/parity\.jsonl$''',
   '''(^|/)vectors(-v[0-9]+)?\.json$''',
 ]
+# A public 20-byte address (a contract or account on chain) is never a secret, wherever it appears.
+regexTarget = "secret"
+regexes = [
+  '''^0x[0-9a-fA-F]{40}$''',
+]
