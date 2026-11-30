@@ -29,7 +29,7 @@ import { applyDue, cancelPending, orgDelays, requestPending } from "./pending";
 import { palisecSigner } from "./smart-accounts";
 import { canonicalJson, sha256Hex } from "./tokens";
 import { MAINNET } from "@/lib/networks";
-import { assertOrgControl, assertPolicyControl } from "./control-epoch";
+import { assertOrgControl, assertPolicyControl, tagPending } from "./control-epoch";
 
 /*
  * Holder mandates. Holders of the mandate's token vote with gasless EIP-712 signatures on typed
@@ -395,6 +395,7 @@ async function applyPassed(orgId: string, policyId: string, change: MandateChang
       SELECT ps_activate_policy(${policyId}::uuid, ${orgId}::uuid, NULL, ${pol.active_version}::int, ${pol.draft === null ? null : JSON.stringify(pol.draft)}::text::jsonb,
         ${next}::int, ${JSON.stringify(document)}::text::jsonb, ${hash}, ${cls.loosening}, ${JSON.stringify(changes)}::text::jsonb, ${summarizeChanges(changes)}) AS r`;
     if (r.outcome === "conflict") continue;
+    if (r.outcome === "pending") await tagPending(orgId, String(r.pending_change_id));
     if (r.outcome === "pending")
       afterChange(orgId, "policy.loosening_pending", { pending_change_id: r.pending_change_id, kind: "policy_activation", policy_id: policyId, policy_version: next, summary: summarizeChanges(changes), diff: changes, effective_at: r.effective_at, mandate: slug });
     return { outcome: String(r.outcome), version: next, pending_change_id: (r.pending_change_id as string | undefined) ?? undefined, effective_at: r.effective_at ? new Date(String(r.effective_at)).toISOString() : undefined };

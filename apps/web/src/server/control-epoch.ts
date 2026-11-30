@@ -122,15 +122,23 @@ export async function assertOrgControl(ctx: MemberContext) {
 }
 
 /**
- * Whether every bound policy of the organization is still under the control it was published with. Changes that
- * waited out the loosening delay apply only then: a change the earlier controller queued never applies after a sale.
+ * The organization's control epoch now: the live fingerprints of its bound accounts, sorted. "" when nothing is
+ * bound; null when any bound account cannot be read or is unguarded (then nothing pending applies).
  */
-export async function orgControlIntact(orgId: string): Promise<boolean> {
+export async function liveEpoch(orgId: string): Promise<string | null> {
+  const fps: string[] = [];
   for (const p of await boundPolicies(orgId)) {
     const live = await readControl(p.account.chain_id, p.control_binding!);
-    if (!live || !live.guarded || live.fingerprint !== p.control_binding!.fingerprint.toLowerCase()) return false;
+    if (!live || !live.guarded) return null;
+    fps.push(`${p.account.chain_id}:${p.control_binding!.token.toLowerCase()}:${p.control_binding!.token_id}:${live.fingerprint}`);
   }
-  return true;
+  return [...new Set(fps)].sort().join(",");
+}
+
+/** Tags a queued change with the epoch it was queued in (fails closed: an untagged change in a bound org is cancelled). */
+export async function tagPending(orgId: string, pendingId: string) {
+  const epoch = await liveEpoch(orgId);
+  if (epoch) await db()`UPDATE pending_changes SET control_epoch = ${epoch} WHERE id = ${pendingId}::uuid AND org_id = ${orgId}::uuid`;
 }
 
 /** Changes made without a member (holder mandates): only while control is unchanged and readable. */
