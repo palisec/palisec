@@ -55,7 +55,7 @@ export function validatePolicy(doc: unknown): ValidationError[] {
   const $ = "$";
   fields(doc, $, [
     "schema_version", "policy_id", "version", "account", "status",
-    "limits", "cooldowns", "contracts", "human_approval", "failure_mode", "asset_safety", "upoch_recovery", "loss_limit", "proven_record", "token_spend", "treasury_guard",
+    "limits", "cooldowns", "contracts", "human_approval", "failure_mode", "asset_safety", "recovery_provider", "loss_limit", "proven_record", "token_spend", "treasury_guard",
     "account_config", "control_binding",
   ]);
 
@@ -149,13 +149,13 @@ export function validatePolicy(doc: unknown): ValidationError[] {
     }
   }
 
-  if (doc.upoch_recovery !== undefined) {
-    if (!atLeast(doc.schema_version, "1.2")) err("$.upoch_recovery", 'requires schema_version "1.2" or later');
-    const up = obj(doc, "upoch_recovery", $);
+  if (doc.recovery_provider !== undefined) {
+    if (!atLeast(doc.schema_version, "1.2")) err("$.recovery_provider", 'requires schema_version "1.2" or later');
+    const up = obj(doc, "recovery_provider", $);
     if (up) {
-      const p = "$.upoch_recovery";
-      fields(up, p, ["require_upoch_recoverable", "max_checkpoint_age_seconds", "require_guardian", "on_unavailable"]);
-      bool(up, "require_upoch_recoverable", p);
+      const p = "$.recovery_provider";
+      fields(up, p, ["require_recoverable", "max_checkpoint_age_seconds", "require_guardian", "on_unavailable"]);
+      bool(up, "require_recoverable", p);
       int(up, "max_checkpoint_age_seconds", p, 60, 31536000);
       bool(up, "require_guardian", p);
       if (up.on_unavailable !== "deny" && up.on_unavailable !== "review") err(`${p}.on_unavailable`, 'must be "deny" or "review"');

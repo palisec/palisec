@@ -256,7 +256,7 @@ export function evaluate(
 
   run("treasury", "Treasury guard (project-token destinations, daily sell cap, approvals, liquidity)", () => treasuryCheck(policy!, env));
 
-  run("recovery", "Recoverable on Upoch (checkpoint, guardian)", () => recoveryCheck(policy!, env));
+  run("recovery", "Recoverable with the recovery provider (checkpoint, guardian)", () => recoveryCheck(policy!, env));
 
   run("loss", "Loss limit (account value against the window's peak)", () => lossCheck(policy!, intent, env, selector, value));
 
@@ -486,25 +486,25 @@ function assetCheck(policy: Policy, intent: Intent, env: Environment, selector: 
   return { status: "pass", detail: parts.join("; ") + "." };
 }
 
-// ---------------------------------------------------------------- Upoch recovery (schema 1.2)
+// ---------------------------------------------------------------- recovery provider (schema 1.2)
 
-const UPOCH_READ_MAX_AGE = 60;
+const RECOVERY_READ_MAX_AGE = 60;
 
 /**
- * The agent must be recoverable on Upoch. The workflow is read from the Upoch ledger before evaluation
+ * The agent must be recoverable with the recovery provider. The workflow is read from the recovery provider ledger before evaluation
  * (an input, like the simulation); this applies the policy's rules to it. Order: availability,
  * workflow set, linked, active, has a checkpoint, guardian, checkpoint age.
  */
 function recoveryCheck(policy: Policy, env: Environment): Outcome {
-  const rules = policy.upoch_recovery;
-  if (!rules || !rules.require_upoch_recoverable) return { status: "pass", detail: "Upoch recovery is not required by this policy." };
+  const rules = policy.recovery_provider;
+  if (!rules || !rules.require_recoverable) return { status: "pass", detail: "Recovery with a provider is not required by this policy." };
   const unavailable = (why: string): Outcome =>
     rules.on_unavailable === "review"
       ? { status: "review", code: "PS_RECOVERY_003", detail: `${why} The policy holds this for a human instead of allowing it.` }
-      : { status: "fail", code: "PS_RECOVERY_003", detail: `${why} Without Upoch data the request fails closed.` };
-  const raw = env.upoch;
-  if (raw === undefined || raw === null) return unavailable("Upoch data unavailable.");
-  const u = recordOf(raw, "upoch");
+      : { status: "fail", code: "PS_RECOVERY_003", detail: `${why} Without recovery provider data the request fails closed.` };
+  const raw = env.recovery;
+  if (raw === undefined || raw === null) return unavailable("Recovery provider data unavailable.");
+  const u = recordOf(raw, "recovery");
   const wf = str(u.workflow_id, "workflow_id");
   const observed = intOf(u.observed_at, "observed_at");
   const linked = boolOf(u.linked, "linked");
@@ -513,17 +513,17 @@ function recoveryCheck(policy: Policy, env: Environment): Outcome {
   const last = u.last_checkpoint_at === null ? null : intOf(u.last_checkpoint_at, "last_checkpoint_at");
   const guardians = intOf(u.guardians, "guardians");
   const readAge = env.now - observed;
-  if (readAge > UPOCH_READ_MAX_AGE) return unavailable(`Upoch data is ${readAge}s old; maximum is ${UPOCH_READ_MAX_AGE}s.`);
-  if (wf === "") return { status: "fail", code: "PS_RECOVERY_001", detail: "No Upoch workflow is set for this agent." };
+  if (readAge > RECOVERY_READ_MAX_AGE) return unavailable(`Recovery provider data is ${readAge}s old; maximum is ${RECOVERY_READ_MAX_AGE}s.`);
+  if (wf === "") return { status: "fail", code: "PS_RECOVERY_001", detail: "No recovery workflow is set for this agent." };
   if (!linked)
-    return { status: "fail", code: "PS_RECOVERY_001", detail: `Upoch workflow ${wf} is not linked to this account: neither its owner nor a guardian is an owner of the account.` };
-  if (!active) return { status: "fail", code: "PS_RECOVERY_001", detail: `Upoch workflow ${wf} is paused.` };
-  if (count === 0 || last === null) return { status: "fail", code: "PS_RECOVERY_001", detail: `Upoch workflow ${wf} has no checkpoint.` };
-  if (rules.require_guardian && guardians === 0) return { status: "fail", code: "PS_RECOVERY_001", detail: `Upoch workflow ${wf} has no guardian.` };
+    return { status: "fail", code: "PS_RECOVERY_001", detail: `recovery workflow ${wf} is not linked to this account: neither its owner nor a guardian is an owner of the account.` };
+  if (!active) return { status: "fail", code: "PS_RECOVERY_001", detail: `recovery workflow ${wf} is paused.` };
+  if (count === 0 || last === null) return { status: "fail", code: "PS_RECOVERY_001", detail: `recovery workflow ${wf} has no checkpoint.` };
+  if (rules.require_guardian && guardians === 0) return { status: "fail", code: "PS_RECOVERY_001", detail: `recovery workflow ${wf} has no guardian.` };
   const age = env.now - last;
   if (age > rules.max_checkpoint_age_seconds)
-    return { status: "fail", code: "PS_RECOVERY_002", detail: `The last Upoch checkpoint is ${age}s old; maximum is ${rules.max_checkpoint_age_seconds}s.` };
-  return { status: "pass", detail: `Upoch workflow ${wf}: ${count} checkpoint(s), last ${age}s ago, ${guardians} guardian(s).` };
+    return { status: "fail", code: "PS_RECOVERY_002", detail: `The last recovery checkpoint is ${age}s old; maximum is ${rules.max_checkpoint_age_seconds}s.` };
+  return { status: "pass", detail: `recovery workflow ${wf}: ${count} checkpoint(s), last ${age}s ago, ${guardians} guardian(s).` };
 }
 
 // ---------------------------------------------------------------- loss limit (schema 1.3)

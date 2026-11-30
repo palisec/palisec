@@ -44,7 +44,7 @@ const NUMERIC: Record<string, { looserWhen: "higher" | "lower"; label: string }>
   "$.asset_safety.max_transfer_tax_bps": { looserWhen: "higher", label: "maximum transfer tax" },
   "$.asset_safety.max_slippage_bps": { looserWhen: "higher", label: "maximum slippage" },
   "$.asset_safety.max_simulation_age_seconds": { looserWhen: "higher", label: "accepted simulation age" },
-  "$.upoch_recovery.max_checkpoint_age_seconds": { looserWhen: "higher", label: "accepted Upoch checkpoint age" },
+  "$.recovery_provider.max_checkpoint_age_seconds": { looserWhen: "higher", label: "accepted recovery checkpoint age" },
   // A longer window can only raise the peak, so it is stricter.
   "$.loss_limit.window_seconds": { looserWhen: "lower", label: "loss limit window" },
   "$.loss_limit.max_exit_slippage_bps": { looserWhen: "higher", label: "exit slippage allowed while paused" },
@@ -78,8 +78,8 @@ const STRICT_BOOL: Record<string, { strict: boolean; label: string }> = {
   "$.asset_safety.enabled": { strict: true, label: "asset safety" },
   "$.asset_safety.require_sell_simulation": { strict: true, label: "sell simulation" },
   "$.asset_safety.block_unlimited_approvals": { strict: true, label: "unlimited approval block" },
-  "$.upoch_recovery.require_upoch_recoverable": { strict: true, label: "must be recoverable on Upoch" },
-  "$.upoch_recovery.require_guardian": { strict: true, label: "Upoch guardian required" },
+  "$.recovery_provider.require_recoverable": { strict: true, label: "must be recoverable with the recovery provider" },
+  "$.recovery_provider.require_guardian": { strict: true, label: "recovery provider guardian required" },
   "$.loss_limit.enabled": { strict: true, label: "loss limit" },
   "$.proven_record.enabled": { strict: false, label: "bigger limits once proven on Zolva" },
   "$.token_spend.enabled": { strict: true, label: "limits count token spend" },
@@ -203,14 +203,14 @@ function walk(path: string, a: unknown, b: unknown, out: PolicyChange[]) {
     const r = STRICT_BOOL[path]!;
     return void out.push({ path, kind: b === r.strict ? "tightening" : "loosening", from: a, to: b, note: `${r.label}: ${String(a)} to ${String(b)}` });
   }
-  if (path === "$.upoch_recovery.on_unavailable")
-    return void out.push({ path, kind: b === "deny" ? "tightening" : "loosening", from: a, to: b, note: `no Upoch data: ${String(a)} to ${String(b)}` });
-  if (path === "$.upoch_recovery") {
+  if (path === "$.recovery_provider.on_unavailable")
+    return void out.push({ path, kind: b === "deny" ? "tightening" : "loosening", from: a, to: b, note: `no recovery provider data: ${String(a)} to ${String(b)}` });
+  if (path === "$.recovery_provider") {
     if (a === undefined && b && typeof b === "object")
-      return void out.push({ path, kind: "tightening", from: null, to: b, note: "Upoch recovery rule added" });
+      return void out.push({ path, kind: "tightening", from: null, to: b, note: "recovery provider rule added" });
     if (b === undefined && a && typeof a === "object") {
       const s = a as Record<string, unknown>;
-      return void out.push({ path, kind: s.require_upoch_recoverable === true ? "loosening" : "tightening", from: a, to: null, note: "Upoch recovery rule removed" });
+      return void out.push({ path, kind: s.require_recoverable === true ? "loosening" : "tightening", from: a, to: null, note: "recovery provider rule removed" });
     }
   }
   if (path === "$.token_spend.on_price_unavailable")

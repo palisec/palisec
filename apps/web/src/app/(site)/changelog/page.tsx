@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { UPOCH } from "@/lib/features";
+import { RECOVERY_PROVIDER } from "@/lib/features";
 import { LinePageHeader, LineSection } from "@/components/line/compat";
 import { pageOpenGraph } from "@/lib/seo";
 import { Codes } from "@/components/ui";
@@ -11,6 +11,15 @@ export const metadata: Metadata = {
 };
 
 const ENTRIES = [
+  {
+    version: "1.14.2",
+    date: "2026-11-30",
+    tag: "Policy schema",
+    changes: [
+      "The optional recovery rule of policy schema 1.2 is named recovery_provider (require_recoverable inside it), and the PS_RECOVERY_001 to 003 messages name no provider. It stays off unless a deployment enables a recovery provider. Python SDK 0.4.12 carries the new messages.",
+      "Migrations are known by their number, so renaming a migration file never runs it again.",
+    ],
+  },
   {
     version: "1.14.1",
     date: "2026-11-30",
@@ -191,16 +200,16 @@ const ENTRIES = [
       "Each mandate has a public page (/m/{slug}) with the envelope, the active limits, live counts, pending changes and the agent's latest decisions, and each proposal a vote file anyone can recount from a public RPC. New endpoints under /v1/mandates and /v1/public/mandates; webhooks mandate.proposal_created, mandate.vote_closed, mandate.applied and mandate.cancelled. Guide: /docs/mandates; demo: /m/palisec-demo.",
     ],
   },
-  ...(UPOCH
+  ...(RECOVERY_PROVIDER
     ? [
   {
     version: "1.3.0",
     date: "2026-11-20",
-    tag: "Upoch integration",
+    tag: "Recovery provider integration",
     changes: [
-      "Detect a Palisec agent: a public page with the co-signer addresses, the exact on-chain rule (a Safe with three owners including the Palisec co-signer, threshold 2, only the 4337 module, no guard) and a reference function, so Upoch and anyone else can show an \"Enforced by Palisec\" badge from chain data alone.",
-      "Policy schema 1.2: an optional rule that the agent must be recoverable on Upoch (workflow set, active, linked to the account, a checkpoint no older than the policy allows, optionally a guardian), read from Upoch's contract before each decision and applied by both engines. New reason codes PS_RECOVERY_001 (not recoverable), PS_RECOVERY_002 (checkpoint too old) and PS_RECOVERY_003 (Upoch unavailable: deny or review, never allow). Off by default; turning it off waits out the loosening delay.",
-      "Agent pages show Upoch status (recoverable, last checkpoint in UTC, checkpoints, guardians, link to the agent on Upoch), read live; anything unreadable shows Unknown.",
+      "Detect a Palisec agent: a public page with the co-signer addresses, the exact on-chain rule (a Safe with three owners including the Palisec co-signer, threshold 2, only the 4337 module, no guard) and a reference function, so the recovery provider and anyone else can show an \"Enforced by Palisec\" badge from chain data alone.",
+      "Policy schema 1.2: an optional rule that the agent must be recoverable with the recovery provider (workflow set, active, linked to the account, a checkpoint no older than the policy allows, optionally a guardian), read from the recovery provider's contract before each decision and applied by both engines. New reason codes PS_RECOVERY_001 (not recoverable), PS_RECOVERY_002 (checkpoint too old) and PS_RECOVERY_003 (The recovery provider unavailable: deny or review, never allow). Off by default; turning it off waits out the loosening delay.",
+      "Agent pages show recovery status (recoverable, last checkpoint in UTC, checkpoints, guardians, link to the agent with the recovery provider), read live; anything unreadable shows Unknown.",
     ],
   },
       ]

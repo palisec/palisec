@@ -26,10 +26,10 @@ export const REASON_CODES = {
   PS_ASSET_002: "Transfer tax above the policy maximum",
   PS_ASSET_003: "Simulated balance changes do not match the declared intent",
   PS_APPROVAL_001: "Unlimited or oversized approval to a non-allowlisted spender",
-  // Upoch recovery (schema 1.2).
-  PS_RECOVERY_001: "Agent is not recoverable on Upoch",
-  PS_RECOVERY_002: "Upoch checkpoint is too old",
-  PS_RECOVERY_003: "Upoch data unavailable",
+  // recovery provider (schema 1.2).
+  PS_RECOVERY_001: "Agent is not recoverable with the recovery provider",
+  PS_RECOVERY_002: "Recovery checkpoint is too old",
+  PS_RECOVERY_003: "Recovery provider data unavailable",
   // Loss limit (schema 1.3).
   PS_LOSS_001: "Loss limit reached: drawdown percentage",
   PS_LOSS_002: "Loss limit reached: USD loss",

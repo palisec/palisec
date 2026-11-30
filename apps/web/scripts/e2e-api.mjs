@@ -247,13 +247,13 @@ check("another organization cannot see this agent", (await call("GET", `/agents/
 check("another organization cannot read this operation", (await call("GET", `/operations/${allowedOp}`, { cookie: x.cookie })).status === 404);
 check("another organization cannot select this organization", (await call("GET", "/agents", { cookie: x.cookie, headers: { "x-ps-org": viewerOrg } })).status === 403);
 
-// ---------------------------------------------------------------- activated policies cannot be deleted; Upoch is off
+// ---------------------------------------------------------------- activated policies cannot be deleted; the recovery provider is off
 r = await call("DELETE", `/policies/${policyId}`, { cookie: o.cookie, body: { confirm: true } });
 check("an activated policy cannot be deleted (only disabled)", r.status === 409, r.body);
 r = await call("GET", "/audit-events?limit=200", { cookie: o.cookie });
 check("audit records policy.draft_deleted", (r.body.events ?? []).some((e) => e.type === "policy.draft_deleted"), r.body.events?.length);
-check("Upoch status is not served while the flag is off", (await call("GET", `/agents/${agentId}/upoch`, { cookie: o.cookie })).status === 404);
-check("an Upoch workflow cannot be set while the flag is off", (await call("PATCH", `/agents/${agentId}`, { cookie: o.cookie, body: { upoch_workflow_id: "1" } })).status === 404);
+check("recovery status is not served while the flag is off", (await call("GET", `/agents/${agentId}/recovery`, { cookie: o.cookie })).status === 404);
+check("an recovery workflow cannot be set while the flag is off", (await call("PATCH", `/agents/${agentId}`, { cookie: o.cookie, body: { recovery_workflow_id: "1" } })).status === 404);
 
 // ---------------------------------------------------------------- treasury guard lock (schema 1.6)
 {

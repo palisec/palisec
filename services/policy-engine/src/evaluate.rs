@@ -546,7 +546,7 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
         })
     })?;
 
-    r.run("recovery", "Recoverable on Upoch (checkpoint, guardian)", || {
+    r.run("recovery", "Recoverable with the recovery provider (checkpoint, guardian)", || {
         Ok(match crate::recovery::check(policy, env, now)? {
             crate::asset::Asset::Pass(d) => Pass(d),
             crate::asset::Asset::Fail(c, d) => Fail(c, d),

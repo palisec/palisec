@@ -44,7 +44,7 @@
         "1.6",
         "1.7"
       ],
-      "description": "1.0; 1.1 adds asset_safety; 1.2 upoch_recovery; 1.3 loss_limit; 1.4 proven_record; 1.5 token_spend; 1.6 treasury_guard."
+      "description": "1.0; 1.1 adds asset_safety; 1.2 recovery_provider; 1.3 loss_limit; 1.4 proven_record; 1.5 token_spend; 1.6 treasury_guard."
     },
     "policy_id": {
       "type": "string",
@@ -252,18 +252,18 @@
         }
       }
     },
-    "upoch_recovery": {
+    "recovery_provider": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Schema 1.2: the agent must be recoverable on Upoch.",
+      "description": "Schema 1.2: the agent must be recoverable with the recovery provider.",
       "required": [
-        "require_upoch_recoverable",
+        "require_recoverable",
         "max_checkpoint_age_seconds",
         "require_guardian",
         "on_unavailable"
       ],
       "properties": {
-        "require_upoch_recoverable": {
+        "require_recoverable": {
           "type": "boolean"
         },
         "max_checkpoint_age_seconds": {

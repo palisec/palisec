@@ -9,8 +9,8 @@ import { BadRequest, HttpError } from "./http";
 import type { Role } from "./session";
 import { parseAddress } from "./siwe";
 import { canonicalJson, randomHex, sha256Hex } from "./tokens";
-import { parseWorkflowId } from "./upoch";
-import { UPOCH } from "@/lib/features";
+import { parseWorkflowId } from "./recovery-provider";
+import { RECOVERY_PROVIDER } from "@/lib/features";
 import { queueSync } from "./peaa";
 import { announcePending, classifyRebind, decidingDocument, listPending, orgDelays, parseDelaySetting, requestPending } from "./pending";
 import { assertAccountGuards, assertLockKept } from "./treasury";
@@ -561,33 +561,33 @@ export async function updateAgent(ctx: MemberContext, id: string, body: Record<s
   const policyId = body.policy_id === undefined ? agent.policy_id : optionalPolicyId(body.policy_id);
   const framework = body.framework === undefined ? agent.framework : optionalText(body.framework, "framework", 40);
   const description = body.description === undefined ? agent.description : optionalText(body.description, "description", 280);
-  // Upoch: the agent's Upoch workflow (read-only; linked to the account by its owner or guardians).
-  let upochWorkflowId: string | null = agent.upoch_workflow_id ?? null;
-  if (body.upoch_workflow_id !== undefined && !UPOCH) throw new HttpError(404, "PS_REQUEST_001", "Not found");
-  if (body.upoch_workflow_id !== undefined) {
+  // the recovery provider: the agent's recovery workflow (read-only; linked to the account by its owner or guardians).
+  let recoveryWorkflowId: string | null = agent.recovery_workflow_id ?? null;
+  if (body.recovery_workflow_id !== undefined && !RECOVERY_PROVIDER) throw new HttpError(404, "PS_REQUEST_001", "Not found");
+  if (body.recovery_workflow_id !== undefined) {
     try {
-      upochWorkflowId = parseWorkflowId(body.upoch_workflow_id);
+      recoveryWorkflowId = parseWorkflowId(body.recovery_workflow_id);
     } catch (e) {
       throw new BadRequest((e as Error).message);
     }
   }
   await checkPolicyBinding(ctx, policyId, agent.chain_id, agent.account);
-  // Upoch: if the agent's policy requires Upoch recovery, a different workflow could make it pass
+  // the recovery provider: if the agent's policy requires recovery provider, a different workflow could make it pass
   // where it failed, so the change waits out the loosening delay. Otherwise it applies now.
-  let pendingUpoch: Awaited<ReturnType<typeof requestPending>> | null = null;
-  if (upochWorkflowId !== (agent.upoch_workflow_id ?? null)) {
+  let pendingRecovery: Awaited<ReturnType<typeof requestPending>> | null = null;
+  if (recoveryWorkflowId !== (agent.recovery_workflow_id ?? null)) {
     const [pol] = agent.policy_id
-      ? await db()`SELECT pv.document->'upoch_recovery'->>'require_upoch_recoverable' AS req FROM policies p JOIN policy_versions pv ON pv.policy_id = p.id AND pv.version = p.active_version WHERE p.id = ${agent.policy_id}::uuid`
+      ? await db()`SELECT pv.document->'recovery_provider'->>'require_recoverable' AS req FROM policies p JOIN policy_versions pv ON pv.policy_id = p.id AND pv.version = p.active_version WHERE p.id = ${agent.policy_id}::uuid`
       : [];
     if (pol?.req === "true") {
       const delays = await orgDelays(ctx.orgId);
-      pendingUpoch = await requestPending(ctx, "agent_upoch", {
+      pendingRecovery = await requestPending(ctx, "agent_recovery", {
         agentId: id,
-        setting: { upoch_workflow_id: upochWorkflowId ?? "" },
-        diff: [{ path: "$.upoch_workflow_id", kind: "loosening", from: agent.upoch_workflow_id ?? null, to: upochWorkflowId, note: "agent's Upoch workflow changed while its policy requires Upoch recovery" }],
+        setting: { recovery_workflow_id: recoveryWorkflowId ?? "" },
+        diff: [{ path: "$.recovery_workflow_id", kind: "loosening", from: agent.recovery_workflow_id ?? null, to: recoveryWorkflowId, note: "agent's recovery workflow changed while its policy requires recovery provider" }],
         delaySeconds: delays.loosening,
       });
-      upochWorkflowId = agent.upoch_workflow_id ?? null;
+      recoveryWorkflowId = agent.recovery_workflow_id ?? null;
     }
   }
   // Loosening delay: moving the agent to a looser policy waits out the delay; everything else applies now.
@@ -602,10 +602,10 @@ export async function updateAgent(ctx: MemberContext, id: string, body: Record<s
       pendingRebind = await requestPending(ctx, "agent_rebind", { agentId: id, setting: { policy_id: policyId }, diff: cls.changes, delaySeconds: delays.loosening });
     }
   }
-  const a = audit("agent.updated", { agent_id: id, name, policy_id: boundPolicy, framework, upoch_workflow_id: upochWorkflowId, ...(pendingRebind ? { pending_policy_id: policyId } : {}) });
+  const a = audit("agent.updated", { agent_id: id, name, policy_id: boundPolicy, framework, recovery_workflow_id: recoveryWorkflowId, ...(pendingRebind ? { pending_policy_id: policyId } : {}) });
   await db()`
     WITH ag AS (
-      UPDATE agents SET name = ${name}, policy_id = ${boundPolicy}::uuid, framework = ${framework}, description = ${description}, upoch_workflow_id = ${upochWorkflowId} WHERE id = ${id}::uuid AND org_id = ${ctx.orgId}::uuid RETURNING id, org_id
+      UPDATE agents SET name = ${name}, policy_id = ${boundPolicy}::uuid, framework = ${framework}, description = ${description}, recovery_workflow_id = ${recoveryWorkflowId} WHERE id = ${id}::uuid AND org_id = ${ctx.orgId}::uuid RETURNING id, org_id
     ), c AS (
       -- An applied (tightening) move supersedes a pending one, which could otherwise overtake it later.
       UPDATE pending_changes SET state = 'cancelled', resolved_at = now(), resolved_by = ${ctx.user.userId}::uuid, resolution = 'superseded'
@@ -619,7 +619,7 @@ export async function updateAgent(ctx: MemberContext, id: string, body: Record<s
     INSERT INTO audit_events (org_id, actor_user_id, actor_agent_id, type, detail)
     SELECT org_id, ${ctx.user.userId}::uuid, id, ${a.type}, ${a.detail}::text::jsonb FROM ag`;
   const out = await getAgent(ctx, id);
-  if (pendingUpoch) return { ...out, pending_change: { kind: "agent_upoch", ...pendingUpoch } };
+  if (pendingRecovery) return { ...out, pending_change: { kind: "agent_recovery", ...pendingRecovery } };
   return pendingRebind ? { ...out, pending_change: { kind: "agent_rebind", policy_id: policyId, ...pendingRebind } } : out;
 }
 

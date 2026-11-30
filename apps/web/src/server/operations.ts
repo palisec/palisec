@@ -21,7 +21,7 @@ import { getAddress, isAddress } from "viem";
 import type { AgentContext } from "./access";
 import { meterDecision, unmeterDecision, type Meter } from "./billing";
 import { declaredIntent, parseAssetIntent, simulateOperation } from "./asset-sim";
-import { memberAddresses, readUpoch, toEngineInput } from "./upoch";
+import { memberAddresses, readRecovery, toEngineInput } from "./recovery-provider";
 import { ethUsd, gasPriceWei, hasDeployedCode } from "./chain-env";
 import { CHAINS, type ChainId } from "./config";
 import { db, type Row } from "./db";
@@ -111,7 +111,7 @@ async function liveEnvironment(
   pausedAgents: string[],
   simulateFrom: `0x${string}` | null = null,
   simulateNative = false,
-  upoch: { orgId: string; account: string; workflowId: string | null } | null = null,
+  recovery: { orgId: string; account: string; workflowId: string | null } | null = null,
   loss: LossTarget | null = null,
   recordLoss = true,
 ) {
@@ -124,7 +124,7 @@ async function liveEnvironment(
     simulate
       ? simulateOperation({ chainId: input.chain_id, account: simulateFrom, to: input.to, valueWei: BigInt(input.value_wei), data: input.data, gasLimit: input.gas_limit })
       : null,
-    upoch && chainEnabled ? memberAddresses(upoch.orgId).then((m) => readUpoch(input.chain_id, upoch.account, upoch.workflowId, m)) : null,
+    recovery && chainEnabled ? memberAddresses(recovery.orgId).then((m) => readRecovery(input.chain_id, recovery.account, recovery.workflowId, m)) : null,
     // Loss limits: the account's value and the window's peak, measured now (only for policies with a loss limit).
     loss ? takeSnapshot(loss, now, { record: recordLoss }) : null,
   ]);
@@ -138,8 +138,8 @@ async function liveEnvironment(
     emergency_stop: emergencyStop,
     paused_agents: pausedAgents,
     ...(simulate ? { asset_simulation: sim?.sim ?? null } : {}),
-    // Upoch: only read (and passed) when the policy requires Upoch recovery.
-    ...(upoch ? { upoch: toEngineInput(up ?? null) } : {}),
+    // the recovery provider: only read (and passed) when the policy requires recovery provider.
+    ...(recovery ? { recovery: toEngineInput(up ?? null) } : {}),
     ...(loss ? { loss_snapshot: lossSnap } : {}),
   };
   return { env, feeWei, simulationMs: sim?.ms ?? null };
@@ -260,7 +260,7 @@ async function prepare(agent: AgentContext, input: IntentInput): Promise<Prepare
   const feed = denyFeedInput();
   const { env, feeWei } = await liveEnvironment(
     input, now, agent.emergencyStop, agent.agentStatus === "active" ? [] : [agent.agentId], simulationNeeded(policy) ? agent.account : null, simulateEveryCall(policy),
-    policy?.upoch_recovery?.require_upoch_recoverable === true ? { orgId: agent.orgId, account: agent.account, workflowId: agent.upochWorkflowId } : null,
+    policy?.recovery_provider?.require_recoverable === true ? { orgId: agent.orgId, account: agent.account, workflowId: agent.recoveryWorkflowId } : null,
     lossLimitOn(policy) && agent.policyId ? { orgId: agent.orgId, policyUuid: agent.policyId, chainId: input.chain_id, account: agent.account, policy: policy! } : null,
   );
   // Proven on Zolva: the agent's record decides between the policy's own and its unlocked limits.

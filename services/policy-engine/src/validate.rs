@@ -72,7 +72,7 @@ pub fn validate(doc: &Value) -> Vec<(String, String)> {
     v.fields(
         &without_schema_17_fields(doc),
         "$",
-        &["schema_version", "policy_id", "version", "account", "status", "limits", "cooldowns", "contracts", "human_approval", "failure_mode", "asset_safety", "upoch_recovery", "loss_limit", "proven_record", "token_spend", "treasury_guard"],
+        &["schema_version", "policy_id", "version", "account", "status", "limits", "cooldowns", "contracts", "human_approval", "failure_mode", "asset_safety", "recovery_provider", "loss_limit", "proven_record", "token_spend", "treasury_guard"],
     );
 
     if !matches!(doc.get("schema_version"), Some(Value::String(s)) if SCHEMA_VERSIONS.contains(&s.as_str())) {
@@ -197,14 +197,14 @@ pub fn validate(doc: &Value) -> Vec<(String, String)> {
         }
     }
 
-    if doc.contains_key("upoch_recovery") {
+    if doc.contains_key("recovery_provider") {
         if !at_least(doc.get("schema_version"), "1.2") {
-            v.err("$.upoch_recovery", "requires schema_version \"1.2\" or later");
+            v.err("$.recovery_provider", "requires schema_version \"1.2\" or later");
         }
-        if let Some(up) = v.obj(doc, "upoch_recovery", "$") {
-            let p = "$.upoch_recovery";
-            v.fields(up, p, &["require_upoch_recoverable", "max_checkpoint_age_seconds", "require_guardian", "on_unavailable"]);
-            v.bool(up, "require_upoch_recoverable", p);
+        if let Some(up) = v.obj(doc, "recovery_provider", "$") {
+            let p = "$.recovery_provider";
+            v.fields(up, p, &["require_recoverable", "max_checkpoint_age_seconds", "require_guardian", "on_unavailable"]);
+            v.bool(up, "require_recoverable", p);
             v.int(up, "max_checkpoint_age_seconds", p, 60, 31536000);
             v.bool(up, "require_guardian", p);
             if !matches!(up.get("on_unavailable"), Some(Value::String(s)) if s == "deny" || s == "review") {

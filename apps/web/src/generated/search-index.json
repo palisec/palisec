@@ -587,8 +587,8 @@
  },
  {
   "kind": "heading",
-  "title": "Recoverable on Upoch (schema 1.2)",
-  "href": "/docs/policies#upoch-recovery",
+  "title": "Recoverable with the recovery provider (schema 1.2)",
+  "href": "/docs/policies#recovery-provider",
   "parent": "Policy schema"
  },
  {
@@ -1120,19 +1120,19 @@
   "kind": "code",
   "title": "PS_RECOVERY_001",
   "href": "/docs/errors#PS_RECOVERY_001",
-  "detail": "Agent is not recoverable on Upoch"
+  "detail": "Agent is not recoverable with the recovery provider"
  },
  {
   "kind": "code",
   "title": "PS_RECOVERY_002",
   "href": "/docs/errors#PS_RECOVERY_002",
-  "detail": "Upoch checkpoint is too old"
+  "detail": "Recovery checkpoint is too old"
  },
  {
   "kind": "code",
   "title": "PS_RECOVERY_003",
   "href": "/docs/errors#PS_RECOVERY_003",
-  "detail": "Upoch data unavailable"
+  "detail": "Recovery provider data unavailable"
  },
  {
   "kind": "code",

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Applies db/migrations/*.sql in filename order, each in its own transaction, exactly once.
+ * Applies db/migrations/*.sql in filename order, each in its own transaction, exactly once. A migration is
+ * known by its four-digit number, so renaming a file never runs it again.
  * Runs before `next build` on Vercel, and by hand with `pnpm --filter @palisec/web db:migrate`.
  * A failure fails the build, so the previous deployment stays live. Without a database URL it exits
  * cleanly; the API then fails closed with PS_STATE_001.
@@ -28,12 +29,12 @@ const LOCK_KEY = 4663_0001;
 try {
   await sql`SELECT pg_advisory_lock(${LOCK_KEY})`;
   await sql`CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`;
-  const applied = new Set((await sql`SELECT version FROM schema_migrations`).map((r) => r.version));
+  const applied = new Set((await sql`SELECT version FROM schema_migrations`).map((r) => String(r.version).slice(0, 4)));
   const files = (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort();
   let count = 0;
   for (const file of files) {
     const version = file.replace(/\.sql$/, "");
-    if (applied.has(version)) continue;
+    if (applied.has(version.slice(0, 4))) continue;
     const body = await readFile(join(dir, file), "utf8");
     await sql.begin(async (tx) => {
       await tx.unsafe(body);

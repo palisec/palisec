@@ -10,8 +10,8 @@ import { ago, DecisionPill, LoadError, Loading, thCls, usd, useAction, utc, type
 import { api, can, useConsoleSession, useLive } from "./session";
 import dynamic from "next/dynamic";
 
-// Behind the Upoch flag: with the flag off the panel (and its chunk) is not built into the bundle.
-const UpochPanel = process.env.FEATURE_UPOCH === "true" ? dynamic(() => import("./upoch-panel").then((m) => m.UpochPanel)) : null;
+// Behind the recovery provider flag: with the flag off the panel (and its chunk) is not built into the bundle.
+const RecoveryPanel = process.env.FEATURE_RECOVERY_PROVIDER === "true" ? dynamic(() => import("./recovery-panel").then((m) => m.RecoveryPanel)) : null;
 import { ZolvaPanel } from "./zolva-panel";
 import { LossLimitPanel } from "./loss-limit-panel";
 import { TreasuryPanel } from "./treasury-panel";
@@ -267,7 +267,7 @@ function AgentPanel({ id, policies, onChange }: { id: string; policies: PolicyRo
       <LossLimitPanel agentId={id} canReset={a.status !== "revoked" && can.own(org?.role)} />
       <TreasuryPanel account={a.account} chainId={a.chain_id} />
 
-      {UpochPanel ? <UpochPanel agentId={id} canEdit={a.status !== "revoked" && can.manage(org?.role)} /> : null}
+      {RecoveryPanel ? <RecoveryPanel agentId={id} canEdit={a.status !== "revoked" && can.manage(org?.role)} /> : null}
       <ZolvaPanel agentId={id} canEdit={a.status !== "revoked" && can.manage(org?.role)} />
 
       <Panel title={`API keys · ${a.credentials.filter((c) => !c.revoked_at).length} active`} bodyClassName="p-4 space-y-3">
