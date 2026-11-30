@@ -355,7 +355,9 @@ export async function activatePolicy(ctx: MemberContext, id: string, body: Recor
   // Treasury guard: a locked guard is never loosened, here or by any other policy on the account.
   assertLockKept(before, document);
   await assertAccountGuards(ctx.orgId, document.account.chain_id, document.account.address, { replace: { policyId: id, document } });
-  // Control binding: only the current controller publishes a bound policy, with the current fingerprint.
+  // Control binding: only the current controller publishes a bound policy, with the current fingerprint, and
+  // only while every other bound account of the organization is still under this member's control.
+  await assertOrgControl(ctx, { except: id });
   await assertPublishControl(ctx, before, document);
   const summary = summarizeChanges(cls.changes);
   let r: Record<string, unknown>;
@@ -371,7 +373,8 @@ export async function activatePolicy(ctx: MemberContext, id: string, body: Recor
   }
   if (r.outcome === "conflict") throw conflict("The policy changed while activating. Reload and try again.");
   const effectiveAt = r.effective_at ? new Date(String(r.effective_at)).toISOString() : null;
-  if (r.outcome === "pending") await tagPending(ctx.orgId, String(r.pending_change_id));
+  if (r.outcome === "pending")
+    await tagPending(ctx.orgId, String(r.pending_change_id), { policyId: id, chain: document.account.chain_id, binding: document.control_binding ?? null });
   if (r.outcome === "pending")
     announcePending(ctx.orgId, {
       pending_change_id: r.pending_change_id,

@@ -108,37 +108,77 @@ export async function assertController(ctx: MemberContext, chainId: number, b: C
     throw refused(403, "PS_CONTROL_001", "Your wallet does not control the account's current root, so you cannot act for this policy.");
 }
 
-/** Active, bound policies of the organization. */
-async function boundPolicies(orgId: string): Promise<Policy[]> {
+/** Active, bound policies of the organization, with their IDs. */
+async function boundPolicies(orgId: string): Promise<{ id: string; doc: Policy }[]> {
   const rows = await db()`
-    SELECT v.document FROM policies p JOIN policy_versions v ON v.policy_id = p.id AND v.version = p.active_version
+    SELECT p.id::text AS id, v.document FROM policies p JOIN policy_versions v ON v.policy_id = p.id AND v.version = p.active_version
     WHERE p.org_id = ${orgId}::uuid AND p.disabled_at IS NULL AND v.document ? 'control_binding'`;
-  return rows.map((r) => r.document as Policy);
-}
-
-/** Owner-side actions across the organization: every bound policy must still be controlled by this member. */
-export async function assertOrgControl(ctx: MemberContext) {
-  for (const p of await boundPolicies(ctx.orgId)) await assertController(ctx, p.account.chain_id, p.control_binding!);
+  return rows.map((r) => ({ id: String(r.id), doc: r.document as Policy }));
 }
 
 /**
- * The organization's control epoch now: the live fingerprints of its bound accounts, sorted. "" when nothing is
- * bound; null when any bound account cannot be read or is unguarded (then nothing pending applies).
+ * Owner-side actions across the organization: every bound policy must still be controlled by this member.
+ * `except`: the policy being published, which assertPublishControl checks (it may be the new controller's re-publish).
  */
-export async function liveEpoch(orgId: string): Promise<string | null> {
-  const fps: string[] = [];
-  for (const p of await boundPolicies(orgId)) {
-    const live = await readControl(p.account.chain_id, p.control_binding!);
-    if (!live || !live.guarded) return null;
-    fps.push(`${p.account.chain_id}:${p.control_binding!.token.toLowerCase()}:${p.control_binding!.token_id}:${live.fingerprint}`);
-  }
-  return [...new Set(fps)].sort().join(",");
+export async function assertOrgControl(ctx: MemberContext, opts: { except?: string } = {}) {
+  for (const b of await boundPolicies(ctx.orgId)) if (b.id !== opts.except) await assertController(ctx, b.doc.account.chain_id, b.doc.control_binding!);
 }
 
-/** Tags a queued change with the epoch it was queued in (fails closed: an untagged change in a bound org is cancelled). */
-export async function tagPending(orgId: string, pendingId: string) {
-  const epoch = await liveEpoch(orgId);
-  if (epoch) await db()`UPDATE pending_changes SET control_epoch = ${epoch} WHERE id = ${pendingId}::uuid AND org_id = ${orgId}::uuid`;
+/** Per bound policy: the binding and fingerprint verified when a change was queued (null: the change removes it). */
+type EpochTag = Record<string, { chain: number; binding: ControlBinding } | null>;
+
+/**
+ * Tags a queued change with the control epoch it was checked in: the published bindings (which the caller has just
+ * verified against the resolver), never a later read. `override`: the policy being published and its new binding.
+ */
+export async function tagPending(orgId: string, pendingId: string, override?: { policyId: string; chain: number; binding: ControlBinding | null }) {
+  const tag: EpochTag = {};
+  for (const b of await boundPolicies(orgId)) tag[b.id] = { chain: b.doc.account.chain_id, binding: b.doc.control_binding! };
+  if (override) tag[override.policyId] = override.binding ? { chain: override.chain, binding: override.binding } : null;
+  if (Object.keys(tag).length)
+    await db()`UPDATE pending_changes SET control_epoch = ${JSON.stringify(tag)} WHERE id = ${pendingId}::uuid AND org_id = ${orgId}::uuid`;
+}
+
+/**
+ * Of an organization's due changes, the ones that must not apply: queued in another control epoch (a binding's live
+ * fingerprint differs from the one verified at queueing), untagged while the organization is bound, or queued
+ * before a policy was bound. Null when a resolver cannot be read: then nothing applies.
+ */
+export async function staleChanges(orgId: string, rows: { id: string; control_epoch: string | null }[]): Promise<string[] | null> {
+  const bound = await boundPolicies(orgId);
+  const cache = new Map<string, ControlStatus | null>();
+  const stale: string[] = [];
+  for (const r of rows) {
+    let tag: EpochTag | null = null;
+    try {
+      tag = r.control_epoch ? (JSON.parse(r.control_epoch) as EpochTag) : null;
+    } catch {
+      tag = null;
+    }
+    if (!tag || typeof tag !== "object") {
+      if (bound.length) stale.push(r.id);
+      continue;
+    }
+    const t = tag;
+    if (bound.some((b) => !(b.id in t))) {
+      stale.push(r.id);
+      continue;
+    }
+    let ok = true;
+    for (const e of Object.values(t)) {
+      if (!e) continue;
+      const key = `${e.chain}:${e.binding.resolver}:${e.binding.token}:${e.binding.token_id}`.toLowerCase();
+      if (!cache.has(key)) cache.set(key, await readControl(e.chain, e.binding));
+      const live = cache.get(key);
+      if (!live) return null;
+      if (!live.guarded || live.fingerprint !== e.binding.fingerprint.toLowerCase()) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) stale.push(r.id);
+  }
+  return stale;
 }
 
 /** Changes made without a member (holder mandates): only while control is unchanged and readable. */
