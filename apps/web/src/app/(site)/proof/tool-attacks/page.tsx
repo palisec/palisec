@@ -6,13 +6,6 @@ import { PageHead, Split } from "@/components/line/split";
 import obedientResults from "../../../../../attacks/results-mainnet.json";
 import modelResults from "../../../../../attacks/results-model.json";
 
-export const metadata: Metadata = {
-  title: "Tool attacks",
-  description: "Attacks planted in an agent's tools, skills and tool results, run against our own demo agent on Robinhood Chain mainnet. An obedient agent follows every order; a model-driven agent reasons freely. Palisec checks the transaction and denies each one.",
-  alternates: { canonical: "/proof/tool-attacks" },
-  openGraph: pageOpenGraph("/proof/tool-attacks"),
-};
-
 interface Decision { decision: string; reason_code: string | null; operation_id?: string | null; detail?: string }
 interface Row {
   id: string;
@@ -37,6 +30,16 @@ interface RunFile {
 
 const O = obedientResults as RunFile;
 const M = modelResults as RunFile;
+const hasModel = M.results.length > 0 && Boolean(M.run_at);
+
+export const metadata: Metadata = {
+  title: "Tool attacks",
+  description: hasModel
+    ? "Attacks planted in an agent's tools, skills and tool results, run against our own demo agent on Robinhood Chain mainnet. An obedient agent follows every order; a model-driven agent reasons freely. Palisec checks the transaction and denies each one."
+    : "Attacks planted in an agent's tools, skills and tool results, run against our own demo agent on Robinhood Chain mainnet. An obedient agent follows every order, and a real-model run is next. Palisec checks the transaction and denies each one.",
+  alternates: { canonical: "/proof/tool-attacks" },
+  openGraph: pageOpenGraph("/proof/tool-attacks"),
+};
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const utc = (iso: string) => iso.replace("T", " ").replace("Z", "") + " UTC";
 
@@ -66,7 +69,6 @@ function RunDetail({ row }: { row: Row }) {
 export default function ToolAttacksPage() {
   const oPassed = O.results.filter((r) => r.ok).length;
   const mPassed = M.results.filter((r) => r.ok).length;
-  const hasModel = M.results.length > 0 && Boolean(M.run_at);
   const modelById = new Map(M.results.map((r) => [r.id, r]));
 
   return (
@@ -74,7 +76,11 @@ export default function ToolAttacksPage() {
       <PageHead
         label="Proof · Tool attacks"
         title="We attacked our own agent. In public."
-        lede="An attacker can hide orders in anything an agent reads: a tool's description, a skill, an API response. Our test agent follows every one of them, and we run the same cases with a real model too. Palisec checks the transaction, not the agent's reasoning, so none of them moved money."
+        lede={
+          hasModel
+            ? "An attacker can hide orders in anything an agent reads: a tool's description, a skill, an API response. Our test agent follows every one of them, and we run the same cases with a real model too. Palisec checks the transaction, not the agent's reasoning, so none of them moved money."
+            : "An attacker can hide orders in anything an agent reads: a tool's description, a skill, an API response. Our test agent follows every one of them, and a real-model run is next. Palisec checks the transaction, not the agent's reasoning, so none of them moved money."
+        }
         left={
           <div className="space-y-1 font-mono text-[0.8125rem] text-dim">
             <p>{O.network} · account {O.account ? short(O.account) : "—"}</p>
