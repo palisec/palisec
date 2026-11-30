@@ -113,6 +113,9 @@ abstract contract SharedForkBase is Test {
     bytes32 constant H_V2 = keccak256("shared-fork-policy-v2");
     uint32 constant DELAY = 900;
 
+    /// Robinhood Chain (L2) block the fork is pinned to.
+    uint256 constant FORK_BLOCK = 126561700;
+
     bool skipFork;
 
     address seller;
@@ -132,7 +135,10 @@ abstract contract SharedForkBase is Test {
             skipFork = true;
             return;
         }
-        vm.createSelectFork("mainnet");
+        // Pinned to one Robinhood Chain block. Robinhood Chain is an Arbitrum chain: inside the EVM, block.number is
+        // the Ethereum (L1) block number, so the run is identified by this L2 block number and its hash
+        // (0xb98dce65c892d71bf73ad788efeb6e7b32db609ee57fb641e5cb95ef15ffcd79, 2026-11-30 13:45:10 UTC), read from the RPC.
+        vm.createSelectFork("mainnet", FORK_BLOCK);
         RESOLVER = IControlEpoch(_resolver());
         assertGt(address(RESOLVER).code.length, 0, "resolver v1.2 deployed");
         assertEq(block.chainid, 4663, "not Robinhood Chain mainnet");
@@ -323,7 +329,7 @@ abstract contract SharedForkBase is Test {
         (bool gOkBuyer,) = _checkRuleG(buyer, fp2, buyerGrant, _signDigest(buyerPk, buyerGrant));
         assertTrue(gOkBuyer, "buyer's fresh grant under new fingerprint succeeds");
 
-        console2.log("case 1 block", block.number);
+        console2.log("case 1 fork block (Robinhood Chain)", FORK_BLOCK);
         console2.logBytes32(fp0);
         console2.logBytes32(fp1);
     }
@@ -550,7 +556,7 @@ abstract contract SharedForkBase is Test {
         }
         // Palisec's matching decision (PS_CONTROL_001 on a bound policy) is the same comparison: bound fingerprint
         // c0 against the resolver's c1. The co-signer never signs the enableModule itself (PS_SAFE_001).
-        console2.log("case 6 block", block.number);
+        console2.log("case 6 fork block (Robinhood Chain)", FORK_BLOCK);
         console2.logBytes32(c0.fingerprint);
         console2.logBytes32(c1.fingerprint);
     }
