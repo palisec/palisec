@@ -121,7 +121,7 @@ export default function TypeScriptSdk() {
       </Note>
 
       <h2 id="install">Install</h2>
-      <p>Published on npm as <code>@palisec/sdk</code> and also served from palisec.tech. Node 18 or later.</p>
+      <p>Published on npm as <code>@palisec/sdk</code> and also served from palisec.tech. Node 18 or later. Source: <a href="https://github.com/palisec/sdk-typescript">github.com/palisec/sdk-typescript</a>.</p>
       <CodeBlock code={INSTALL} title="terminal" />
       <p>
         You need an agent API key: sign in, create and activate a policy, register the agent and create a key (see the{" "}

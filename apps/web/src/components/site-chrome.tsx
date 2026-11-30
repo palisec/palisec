@@ -18,6 +18,23 @@ export function Wordmark({ size = "md" }: { size?: "md" | "lg" }) {
 }
 
 export const X_URL = "https://x.com/palisecagents?s=20";
+export const GITHUB_URL = "https://github.com/palisec";
+
+/** Palisec on GitHub: an icon link next to X. */
+export function GitHubLink({ className = "" }: { className?: string }) {
+  return (
+    <a
+      href={GITHUB_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Palisec on GitHub (opens in a new tab)"
+      title="Palisec on GitHub"
+      className={`grid h-10 w-10 shrink-0 place-items-center rounded-[10px] text-silver shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-[color,box-shadow,background-color] duration-300 hover:bg-raised/60 hover:text-aqua hover:shadow-[inset_0_0_0_1px_rgb(156_246_238/0.5)] focus-visible:text-aqua ${className}`}
+    >
+      <BrandIcon brand="github" size={16} />
+    </a>
+  );
+}
 
 /** Palisec on X: an icon link that stays in the header at every width. */
 export function XLink({ className = "" }: { className?: string }) {
@@ -68,6 +85,7 @@ export function SiteHeader() {
             <ButtonLink href="/console">Console</ButtonLink>
           </span>
           <CaChip />
+          <GitHubLink />
           <XLink />
           <details className="group relative xl:hidden">
             <summary className="btn btn-ghost h-10 w-10 cursor-pointer list-none items-center justify-center !p-0 [&::-webkit-details-marker]:hidden">

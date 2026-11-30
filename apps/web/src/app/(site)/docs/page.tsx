@@ -57,7 +57,7 @@ const TOPICS: { title: string; links: { href: string; label: string; icon: React
 
 export default function DocsIndex() {
   return (
-    <DocArticle title="Documentation" lede="Each page marks what runs today and what is still specified." maturity="service" compat={`${SCHEMA_LABEL} · docs revision 2026-11`}>
+    <DocArticle title="Documentation" lede="Each page marks what runs today and what is still specified. All source is on GitHub at github.com/palisec." maturity="service" compat={`${SCHEMA_LABEL} · docs revision 2026-11`}>
       <div className="not-prose">
         <p className="label mb-3">Start here</p>
         <ol className="grid gap-3 sm:grid-cols-3">

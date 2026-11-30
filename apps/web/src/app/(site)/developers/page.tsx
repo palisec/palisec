@@ -65,6 +65,9 @@ export default function DevelopersPage() {
           <div className="space-y-7">
             <h1 className="t-h1">Integrate once. <Accent>Secure every execution.</Accent></h1>
             <p className="t-lede">From zero to a protected transaction on mainnet. Every snippet is the real SDK, tested against the live API.</p>
+            <p className="t-body">
+              Source: <a href="https://github.com/palisec" target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">github.com/palisec</a> (the product, the policy engines, ERC-8511, both SDKs and examples).
+            </p>
             <CodeBlock code={TS} title="agent.ts" />
             <InstallTabs />
           </div>

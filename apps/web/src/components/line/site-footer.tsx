@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { BrandMark } from "../brand-mark";
-import { X_URL } from "../site-chrome";
+import { GITHUB_URL, X_URL } from "../site-chrome";
 import { Split } from "./split";
 
 const COLUMNS = [
@@ -42,6 +42,7 @@ const COLUMNS = [
       { href: "/ecosystem", label: "Ecosystem" },
       { href: "/token", label: "Token" },
       { href: "/changelog", label: "Changelog" },
+      { href: GITHUB_URL, label: "GitHub" },
       { href: X_URL, label: "X" },
       { href: "/terms", label: "Terms" },
       { href: "/privacy", label: "Privacy" },

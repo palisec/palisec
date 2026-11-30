@@ -187,7 +187,7 @@ export default function ToolAttacksPage() {
       ) : null}
       <Split
         left={<Label>Run it yourself</Label>}
-        right={<p className="t-body">The attacks are data, and the runner works against any agent account (both obedient and model-driven modes). <Link href="/docs/tool-attacks" className="text-aqua hover:underline">How to run the suite</Link>.</p>}
+        right={<p className="t-body">The attacks are data, and the runner works against any agent account (both obedient and model-driven modes). <Link href="/docs/tool-attacks" className="text-aqua hover:underline">How to run the suite</Link>. Cases and runner: <a href="https://github.com/palisec/palisec/tree/main/apps/web/attacks" target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">github.com/palisec/palisec</a>.</p>}
       />
     </>
   );

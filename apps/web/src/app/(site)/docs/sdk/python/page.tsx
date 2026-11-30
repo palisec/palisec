@@ -97,7 +97,7 @@ export default function PythonSdk() {
       </Note>
 
       <h2 id="install">Install</h2>
-      <p>Published on PyPI as <code>palisec</code> and also served from palisec.tech. It has the same semantics as the <Link href="/docs/sdk/typescript">TypeScript SDK</Link> and is tested against the live API on every change.</p>
+      <p>Published on PyPI as <code>palisec</code> (source: <a href="https://github.com/palisec/sdk-python">github.com/palisec/sdk-python</a>) and also served from palisec.tech. It has the same semantics as the <Link href="/docs/sdk/typescript">TypeScript SDK</Link> and is tested against the live API on every change.</p>
       <CodeBlock code={INSTALL} title="terminal" />
       <p>
         You need an agent API key: sign in, create and activate a policy, register the agent and create a key (see the{" "}

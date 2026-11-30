@@ -60,7 +60,7 @@ export default async function ProofPage() {
       <Split left={<Label>Decisions</Label>} right={<ProofTable initial={proof} />} />
 
       <Split
-        left={<div className="space-y-4"><Label>Registry state</Label><p className="t-body text-silver">Read from the ERC-8511 registry v3 on chain.</p></div>}
+        left={<div className="space-y-4"><Label>Registry state</Label><p className="t-body text-silver">Read from the ERC-8511 registry v3 on chain. Reproduce it with the open-source client: <a href="https://github.com/palisec/policy-enforced-accounts" target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">github.com/palisec/policy-enforced-accounts</a>.</p></div>}
         right={
           registry ? (
             <Rows>
