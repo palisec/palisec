@@ -228,7 +228,7 @@ export default function PoliciesPage() {
         <>
       <h2 id="recovery-provider">Recoverable with the recovery provider (schema 1.2)</h2>
       <p>
-        An optional rule that an agent must be recoverable on <a href="https://recovery-provider.invalid">the recovery provider</a>, which keeps verifiable
+        An optional rule that an agent must be recoverable with an external recovery provider, which keeps verifiable
         checkpoints of an agent&apos;s state on Robinhood Chain. Off by default; add the <code>recovery_provider</code> section (and{" "}
         <code>schema_version</code> &quot;1.2&quot;) and set the agent&apos;s recovery workflow on its page. Before each decision
         Palisec reads the workflow from the recovery provider&apos;s contract (read-only) and both engines apply:

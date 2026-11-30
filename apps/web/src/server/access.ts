@@ -82,7 +82,7 @@ export interface AgentContext {
   account: `0x${string}`;
   policyId: string | null;
   emergencyStop: boolean;
-  /** Recovery provider: the agent's recovery workflow, if set. */
+  /** the recovery provider: the agent's recovery workflow, if set. */
   recoveryWorkflowId: string | null;
 }
 

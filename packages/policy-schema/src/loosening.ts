@@ -79,7 +79,7 @@ const STRICT_BOOL: Record<string, { strict: boolean; label: string }> = {
   "$.asset_safety.require_sell_simulation": { strict: true, label: "sell simulation" },
   "$.asset_safety.block_unlimited_approvals": { strict: true, label: "unlimited approval block" },
   "$.recovery_provider.require_recoverable": { strict: true, label: "must be recoverable with the recovery provider" },
-  "$.recovery_provider.require_guardian": { strict: true, label: "the recovery provider guardian required" },
+  "$.recovery_provider.require_guardian": { strict: true, label: "recovery provider guardian required" },
   "$.loss_limit.enabled": { strict: true, label: "loss limit" },
   "$.proven_record.enabled": { strict: false, label: "bigger limits once proven on Zolva" },
   "$.token_spend.enabled": { strict: true, label: "limits count token spend" },

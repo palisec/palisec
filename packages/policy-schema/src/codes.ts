@@ -28,8 +28,8 @@ export const REASON_CODES = {
   PS_APPROVAL_001: "Unlimited or oversized approval to a non-allowlisted spender",
   // recovery provider (schema 1.2).
   PS_RECOVERY_001: "Agent is not recoverable with the recovery provider",
-  PS_RECOVERY_002: "recovery checkpoint is too old",
-  PS_RECOVERY_003: "recovery provider data unavailable",
+  PS_RECOVERY_002: "Recovery checkpoint is too old",
+  PS_RECOVERY_003: "Recovery provider data unavailable",
   // Loss limit (schema 1.3).
   PS_LOSS_001: "Loss limit reached: drawdown percentage",
   PS_LOSS_002: "Loss limit reached: USD loss",

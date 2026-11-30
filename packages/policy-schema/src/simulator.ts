@@ -491,19 +491,19 @@ function assetCheck(policy: Policy, intent: Intent, env: Environment, selector: 
 const RECOVERY_READ_MAX_AGE = 60;
 
 /**
- * The agent must be recoverable with the recovery provider. The workflow is read from the the recovery provider ledger before evaluation
+ * The agent must be recoverable with the recovery provider. The workflow is read from the recovery provider ledger before evaluation
  * (an input, like the simulation); this applies the policy's rules to it. Order: availability,
  * workflow set, linked, active, has a checkpoint, guardian, checkpoint age.
  */
 function recoveryCheck(policy: Policy, env: Environment): Outcome {
   const rules = policy.recovery_provider;
-  if (!rules || !rules.require_recoverable) return { status: "pass", detail: "recovery provider is not required by this policy." };
+  if (!rules || !rules.require_recoverable) return { status: "pass", detail: "Recovery with a provider is not required by this policy." };
   const unavailable = (why: string): Outcome =>
     rules.on_unavailable === "review"
       ? { status: "review", code: "PS_RECOVERY_003", detail: `${why} The policy holds this for a human instead of allowing it.` }
       : { status: "fail", code: "PS_RECOVERY_003", detail: `${why} Without recovery provider data the request fails closed.` };
   const raw = env.recovery;
-  if (raw === undefined || raw === null) return unavailable("recovery provider data unavailable.");
+  if (raw === undefined || raw === null) return unavailable("Recovery provider data unavailable.");
   const u = recordOf(raw, "recovery");
   const wf = str(u.workflow_id, "workflow_id");
   const observed = intOf(u.observed_at, "observed_at");
@@ -513,7 +513,7 @@ function recoveryCheck(policy: Policy, env: Environment): Outcome {
   const last = u.last_checkpoint_at === null ? null : intOf(u.last_checkpoint_at, "last_checkpoint_at");
   const guardians = intOf(u.guardians, "guardians");
   const readAge = env.now - observed;
-  if (readAge > RECOVERY_READ_MAX_AGE) return unavailable(`recovery provider data is ${readAge}s old; maximum is ${RECOVERY_READ_MAX_AGE}s.`);
+  if (readAge > RECOVERY_READ_MAX_AGE) return unavailable(`Recovery provider data is ${readAge}s old; maximum is ${RECOVERY_READ_MAX_AGE}s.`);
   if (wf === "") return { status: "fail", code: "PS_RECOVERY_001", detail: "No recovery workflow is set for this agent." };
   if (!linked)
     return { status: "fail", code: "PS_RECOVERY_001", detail: `recovery workflow ${wf} is not linked to this account: neither its owner nor a guardian is an owner of the account.` };

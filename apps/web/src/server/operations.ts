@@ -21,7 +21,7 @@ import { getAddress, isAddress } from "viem";
 import type { AgentContext } from "./access";
 import { meterDecision, unmeterDecision, type Meter } from "./billing";
 import { declaredIntent, parseAssetIntent, simulateOperation } from "./asset-sim";
-import { memberAddresses, readRecovery, toEngineInput } from "./recovery";
+import { memberAddresses, readRecovery, toEngineInput } from "./recovery-provider";
 import { ethUsd, gasPriceWei, hasDeployedCode } from "./chain-env";
 import { CHAINS, type ChainId } from "./config";
 import { db, type Row } from "./db";
@@ -138,7 +138,7 @@ async function liveEnvironment(
     emergency_stop: emergencyStop,
     paused_agents: pausedAgents,
     ...(simulate ? { asset_simulation: sim?.sim ?? null } : {}),
-    // Recovery provider: only read (and passed) when the policy requires recovery provider.
+    // the recovery provider: only read (and passed) when the policy requires recovery provider.
     ...(recovery ? { recovery: toEngineInput(up ?? null) } : {}),
     ...(loss ? { loss_snapshot: lossSnap } : {}),
   };

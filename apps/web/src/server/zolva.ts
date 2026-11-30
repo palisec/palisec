@@ -377,7 +377,7 @@ export async function linkStatus(agent: Row, rec: ZolvaRecord | null): Promise<L
   const [declared, facts, members] = await Promise.all([
     declaredFor(agent),
     accountFacts(Number(agent.chain_id), getAddress(agent.account)),
-    import("./recovery").then((m) => m.memberAddresses(agent.org_id)).then((l) => l.map((a) => a.toLowerCase())),
+    import("./recovery-provider").then((m) => m.memberAddresses(agent.org_id)).then((l) => l.map((a) => a.toLowerCase())),
   ]);
   const isEnforced = facts ? facts.enforced : null;
   // Another organization can register an agent on the same account; only an organization one of whose

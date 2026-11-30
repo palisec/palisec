@@ -9,7 +9,7 @@ import { BadRequest, HttpError } from "./http";
 import type { Role } from "./session";
 import { parseAddress } from "./siwe";
 import { canonicalJson, randomHex, sha256Hex } from "./tokens";
-import { parseWorkflowId } from "./recovery";
+import { parseWorkflowId } from "./recovery-provider";
 import { RECOVERY_PROVIDER } from "@/lib/features";
 import { queueSync } from "./peaa";
 import { announcePending, classifyRebind, decidingDocument, listPending, orgDelays, parseDelaySetting, requestPending } from "./pending";
@@ -561,7 +561,7 @@ export async function updateAgent(ctx: MemberContext, id: string, body: Record<s
   const policyId = body.policy_id === undefined ? agent.policy_id : optionalPolicyId(body.policy_id);
   const framework = body.framework === undefined ? agent.framework : optionalText(body.framework, "framework", 40);
   const description = body.description === undefined ? agent.description : optionalText(body.description, "description", 280);
-  // Recovery provider: the agent's recovery workflow (read-only; linked to the account by its owner or guardians).
+  // the recovery provider: the agent's recovery workflow (read-only; linked to the account by its owner or guardians).
   let recoveryWorkflowId: string | null = agent.recovery_workflow_id ?? null;
   if (body.recovery_workflow_id !== undefined && !RECOVERY_PROVIDER) throw new HttpError(404, "PS_REQUEST_001", "Not found");
   if (body.recovery_workflow_id !== undefined) {
@@ -572,7 +572,7 @@ export async function updateAgent(ctx: MemberContext, id: string, body: Record<s
     }
   }
   await checkPolicyBinding(ctx, policyId, agent.chain_id, agent.account);
-  // Recovery provider: if the agent's policy requires recovery provider, a different workflow could make it pass
+  // the recovery provider: if the agent's policy requires recovery provider, a different workflow could make it pass
   // where it failed, so the change waits out the loosening delay. Otherwise it applies now.
   let pendingRecovery: Awaited<ReturnType<typeof requestPending>> | null = null;
   if (recoveryWorkflowId !== (agent.recovery_workflow_id ?? null)) {

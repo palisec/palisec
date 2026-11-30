@@ -1126,13 +1126,13 @@
   "kind": "code",
   "title": "PS_RECOVERY_002",
   "href": "/docs/errors#PS_RECOVERY_002",
-  "detail": "recovery checkpoint is too old"
+  "detail": "Recovery checkpoint is too old"
  },
  {
   "kind": "code",
   "title": "PS_RECOVERY_003",
   "href": "/docs/errors#PS_RECOVERY_003",
-  "detail": "recovery provider data unavailable"
+  "detail": "Recovery provider data unavailable"
  },
  {
   "kind": "code",
