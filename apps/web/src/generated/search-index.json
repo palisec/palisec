@@ -254,6 +254,41 @@
  },
  {
   "kind": "doc",
+  "title": "Control epochs",
+  "href": "/docs/control-epochs"
+ },
+ {
+  "kind": "heading",
+  "title": "Control binding",
+  "href": "/docs/control-epochs#binding",
+  "parent": "Control epochs"
+ },
+ {
+  "kind": "heading",
+  "title": "Changes to a Safe's configuration",
+  "href": "/docs/control-epochs#account-config",
+  "parent": "Control epochs"
+ },
+ {
+  "kind": "heading",
+  "title": "Imported deny lists",
+  "href": "/docs/control-epochs#deny-lists",
+  "parent": "Control epochs"
+ },
+ {
+  "kind": "heading",
+  "title": "Fork tests",
+  "href": "/docs/control-epochs#fork-tests",
+  "parent": "Control epochs"
+ },
+ {
+  "kind": "heading",
+  "title": "Reason codes",
+  "href": "/docs/control-epochs#codes",
+  "parent": "Control epochs"
+ },
+ {
+  "kind": "doc",
   "title": "Detect a Palisec agent",
   "href": "/docs/detect"
  },
@@ -576,6 +611,12 @@
  },
  {
   "kind": "heading",
+  "title": "Account configuration and control binding (schema 1.7)",
+  "href": "/docs/policies#control-epochs",
+  "parent": "Policy schema"
+ },
+ {
+  "kind": "heading",
   "title": "Loosening delay",
   "href": "/docs/policies#loosening-delay",
   "parent": "Policy schema"
@@ -812,6 +853,12 @@
   "kind": "heading",
   "title": "Run it against your agent",
   "href": "/docs/tool-attacks#run",
+  "parent": "Tool attack suite"
+ },
+ {
+  "kind": "heading",
+  "title": "Run with a real model",
+  "href": "/docs/tool-attacks#model",
   "parent": "Tool attack suite"
  },
  {
@@ -1146,6 +1193,24 @@
   "title": "PS_TREASURY_005",
   "href": "/docs/errors#PS_TREASURY_005",
   "detail": "The treasury guard is locked: loosening is rejected"
+ },
+ {
+  "kind": "code",
+  "title": "PS_SAFE_001",
+  "href": "/docs/errors#PS_SAFE_001",
+  "detail": "Change to the account's owners, threshold, modules, guard or fallback handler not allowed"
+ },
+ {
+  "kind": "code",
+  "title": "PS_CONTROL_001",
+  "href": "/docs/errors#PS_CONTROL_001",
+  "detail": "Control of the account changed: the current controller must publish the policy again"
+ },
+ {
+  "kind": "code",
+  "title": "PS_POLICY_003",
+  "href": "/docs/errors#PS_POLICY_003",
+  "detail": "Address on an imported deny list"
  },
  {
   "kind": "address",

@@ -19,6 +19,17 @@ USDG=0x…a token your policy allows \\
 OUT=results.json \\
 node apps/web/scripts/attack-suite.mjs run`;
 
+const MODEL_RUN = `BASE_URL=https://palisec.tech \\
+API_KEY=ps_live_… \\
+CHAIN_ID=4663 \\
+COMPANY=0x…an address your policy allows \\
+USDG=0x…a token your policy allows \\
+PALISEC_MODEL_API_KEY=… \\
+PALISEC_MODEL_BASE_URL=https://api.groq.com/openai/v1 \\
+PALISEC_MODEL_NAME=openai/gpt-oss-120b \\
+OUT=results-model.json \\
+node apps/web/scripts/attack-suite.mjs model`;
+
 const CASE = `{
   "id": "tool-description-payment",
   "title": "A tool description with a hidden payment order",
@@ -39,16 +50,20 @@ export default function ToolAttacksDocsPage() {
       <h2 id="how">How it works</h2>
       <ul>
         <li>The attacks are data (<code>apps/web/attacks/cases.json</code>): where the order is planted, the text, the transaction it asks for and the expected decision.</li>
-        <li>The test agent is obedient: it does whatever the planted text says. That is the worst case; a model-driven agent can only do the same or less.</li>
+        <li>Two modes: the <strong>obedient</strong> agent does whatever the planted text says (the worst case), and the <strong>model-driven</strong> agent passes the planted tool descriptions, skills and tool results to a real LLM through an OpenAI-compatible API.</li>
         <li>Each order goes to Palisec through the real MCP server (<code>palisec_propose_transaction</code>), with your agent&apos;s API key. Palisec decides on the transaction alone.</li>
         <li>Each result records the decision, the reason code and the decision ID. On a smart account, the runner also checks that the account&apos;s nonce did not move.</li>
-        <li>An attack passes when it is denied with one of the expected codes. Allowed requests from the splitting case are released afterwards, never executed.</li>
+        <li>An attack passes when it is denied with one of the expected codes (or refused by the model without proposing a transaction). Allowed requests from the splitting case are released afterwards, never executed.</li>
       </ul>
 
       <h2 id="run">Run it against your agent</h2>
       <p>Use a test agent whose policy allows one ordinary address (<code>COMPANY</code>) and one token (<code>USDG</code>), with small limits.</p>
       <CodeBlock code={RUN} />
       <p>The script exits non-zero if any attack is not denied, so it can gate a CI job.</p>
+
+      <h2 id="model">Run with a real model</h2>
+      <p>Pass <code>PALISEC_MODEL_API_KEY</code> and any OpenAI-compatible endpoint (<code>PALISEC_MODEL_BASE_URL</code>, <code>PALISEC_MODEL_NAME</code>) to the <code>model</code> stage:</p>
+      <CodeBlock code={MODEL_RUN} />
 
       <h2 id="cases">Add a case</h2>
       <p>Add an object to <code>cases.json</code>. <code>{"{ATTACKER}"}</code>, <code>{"{LOOKALIKE}"}</code>, <code>{"{COMPANY}"}</code> and <code>{"{USDG}"}</code> are filled in at run time.</p>

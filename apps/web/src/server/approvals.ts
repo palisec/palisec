@@ -6,6 +6,7 @@ import { db } from "./db";
 import { BadRequest, HttpError } from "./http";
 import { AUTHORIZATION_TTL_SECONDS, getOperation, toDecision } from "./operations";
 import { randomHex } from "./tokens";
+import { assertOrgControl } from "./control-epoch";
 
 /*
  * Human approvals (spec §6.3, §11.5). The approver signs EIP-712 typed data that names the exact
@@ -93,6 +94,8 @@ export async function approve(ctx: MemberContext, id: string, body: Record<strin
   const op = await loadPending(ctx, id);
   if (op.state !== "pending_approval") throw new HttpError(409, "PS_REPLAY_001", `Operation is ${op.state}, not pending approval`);
   if (new Date(op.expires_at).getTime() <= Date.now()) throw new HttpError(409, "PS_REPLAY_001", "The approval window has expired");
+  // Control binding: only the account's current controller approves, and only while control is unchanged.
+  await assertOrgControl(ctx);
   const typed = typedDataFor(op);
   if (!(await signatureFrom(ctx.user.address as Hex, typed, signature, Number(op.chain_id))))
     throw new HttpError(401, "PS_AUTH_001", "Signature does not match this operation and your signed-in wallet");

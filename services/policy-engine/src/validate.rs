@@ -4,7 +4,7 @@
 use crate::js::{int_in, is_address, is_policy_id, is_selector, is_uint, js_keys};
 use serde_json::{json, Map, Value};
 
-pub const SCHEMA_VERSIONS: [&str; 7] = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"];
+pub const SCHEMA_VERSIONS: [&str; 8] = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"];
 const MAX_ALLOWLIST: usize = 256;
 const MAX_SELECTORS: usize = 64;
 const MAX_LOSS_ADDRESSES: usize = 16;
@@ -70,13 +70,13 @@ pub fn validate(doc: &Value) -> Vec<(String, String)> {
     };
     let mut v = Validator { errors: Vec::new() };
     v.fields(
-        doc,
+        &without_schema_17_fields(doc),
         "$",
         &["schema_version", "policy_id", "version", "account", "status", "limits", "cooldowns", "contracts", "human_approval", "failure_mode", "asset_safety", "upoch_recovery", "loss_limit", "proven_record", "token_spend", "treasury_guard"],
     );
 
     if !matches!(doc.get("schema_version"), Some(Value::String(s)) if SCHEMA_VERSIONS.contains(&s.as_str())) {
-        v.err("$.schema_version", "must be \"1.0\", \"1.1\", \"1.2\", \"1.3\", \"1.4\", \"1.5\" or \"1.6\"");
+        v.err("$.schema_version", "must be \"1.0\", \"1.1\", \"1.2\", \"1.3\", \"1.4\", \"1.5\", \"1.6\" or \"1.7\"");
     }
     if !matches!(doc.get("policy_id"), Some(Value::String(s)) if is_policy_id(s)) {
         v.err("$.policy_id", "must be 3-64 chars of a-z, 0-9, _");
@@ -357,7 +357,54 @@ pub fn validate(doc: &Value) -> Vec<(String, String)> {
         }
     }
 
+    if doc.contains_key("account_config") {
+        if !at_least(doc.get("schema_version"), "1.7") {
+            v.err("$.account_config", "requires schema_version \"1.7\" or later");
+        }
+        if let Some(ac) = v.obj(doc, "account_config", "$") {
+            v.fields(ac, "$.account_config", &["allow"]);
+            const KINDS: [&str; 5] = ["owners", "threshold", "modules", "guard", "fallback_handler"];
+            let ok = match ac.get("allow") {
+                Some(Value::Array(a)) => a.iter().enumerate().all(|(i, x)| {
+                    !a[..i].contains(x) && matches!(x, Value::String(s) if KINDS.contains(&s.as_str()))
+                }),
+                _ => false,
+            };
+            if !ok {
+                v.err("$.account_config.allow", "must be a list of distinct kinds: \"owners\", \"threshold\", \"modules\", \"guard\", \"fallback_handler\"");
+            }
+        }
+    }
+
+    if doc.contains_key("control_binding") {
+        if !at_least(doc.get("schema_version"), "1.7") {
+            v.err("$.control_binding", "requires schema_version \"1.7\" or later");
+        }
+        if let Some(cb) = v.obj(doc, "control_binding", "$") {
+            let p = "$.control_binding";
+            v.fields(cb, p, &["resolver", "token", "token_id", "fingerprint"]);
+            for k in ["resolver", "token"] {
+                if !matches!(cb.get(k), Some(Value::String(s)) if is_address(s)) {
+                    v.err(format!("{p}.{k}"), "must be an address");
+                }
+            }
+            v.uint(cb, "token_id", p);
+            let fp_ok = matches!(cb.get("fingerprint"), Some(Value::String(s)) if s.len() == 66 && s.starts_with("0x") && s[2..].bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+            if !fp_ok {
+                v.err(format!("{p}.fingerprint"), "must be 32 bytes of lowercase hex");
+            }
+        }
+    }
+
     v.errors
+}
+
+/// The top-level document without the schema 1.7 sections, which are checked in their own blocks below.
+fn without_schema_17_fields(doc: &Map<String, Value>) -> Map<String, Value> {
+    let mut d = doc.clone();
+    d.remove("account_config");
+    d.remove("control_binding");
+    d
 }
 
 /// The document's schema version is `min` or later (unknown versions never are).

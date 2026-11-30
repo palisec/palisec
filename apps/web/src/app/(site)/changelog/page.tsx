@@ -12,6 +12,17 @@ export const metadata: Metadata = {
 
 const ENTRIES = [
   {
+    version: "1.14.0",
+    date: "2026-11-30",
+    tag: "Control epochs",
+    changes: [
+      "Control epochs: grants end at a sale. Policy schema 1.7 adds control_binding: a policy bound to a Department of Jazz Standard No. 1 control fingerprint (resolver v1.2 on Robinhood Chain) is denied with PS_CONTROL_001 once control of the account changes, and an unreadable resolver fails closed (PS_STATE_001). Publishing, queueing a change, approving a held operation, agent keys, members and holder mandates are refused until a wallet that controls the current root publishes the policy again with the current fingerprint. Guide: /docs/control-epochs.",
+      "A call from the account to itself that enables or disables a Safe module, sets a guard, module guard or fallback handler, or changes owners or the threshold is denied with PS_SAFE_001 in both engines, on every schema version, unless a schema 1.7 policy lists that kind in account_config.",
+      "Imported deny lists: New Jazz City's poisoner feed is imported hourly as an extra deny source. A transfer, approval or call naming a listed address is PS_POLICY_003. A wrong, poisoned or unavailable feed is refused and the last good list stays; imports only add entries.",
+      "Mainnet fork tests against both v1.2 resolvers: an account sold, sold and bought back, a Safe root rotating an owner, an EIP-7702 holder re-delegated, standing approvals at a sale, and a module enabled on a Safe root.",
+    ],
+  },
+  {
     version: "1.13.0",
     date: "2026-11-27",
     tag: "Tool attacks",

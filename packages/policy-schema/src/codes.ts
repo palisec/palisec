@@ -43,6 +43,10 @@ export const REASON_CODES = {
   PS_TREASURY_003: "Approval of the project token not allowed",
   PS_TREASURY_004: "Liquidity removal blocked",
   PS_TREASURY_005: "The treasury guard is locked: loosening is rejected",
+  // Account configuration and control binding (schema 1.7), imported deny lists.
+  PS_SAFE_001: "Change to the account's owners, threshold, modules, guard or fallback handler not allowed",
+  PS_CONTROL_001: "Control of the account changed: the current controller must publish the policy again",
+  PS_POLICY_003: "Address on an imported deny list",
 } as const;
 
 export type ReasonCode = keyof typeof REASON_CODES;
@@ -83,4 +87,7 @@ export const RETRYABLE: Record<ReasonCode, boolean> = {
   PS_TREASURY_003: false,
   PS_TREASURY_004: false,
   PS_TREASURY_005: false,
+  PS_SAFE_001: false,
+  PS_CONTROL_001: false,
+  PS_POLICY_003: false,
 };

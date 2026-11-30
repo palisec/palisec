@@ -270,6 +270,14 @@ export default function PoliciesPage() {
         <code>PS_TREASURY_005</code>). Fields, detection and the lock: <Link href="/docs/treasury-guard">Treasury guard</Link>.
       </p>
 
+      <h2 id="control-epochs">Account configuration and control binding (schema 1.7)</h2>
+      <p>
+        A call from the account to itself that changes its owners, threshold, modules, guard or fallback handler is denied
+        (<code>PS_SAFE_001</code>) unless <code>account_config.allow</code> lists that kind. An optional <code>control_binding</code> binds
+        the policy and every owner-side action to a Standard No. 1 control fingerprint (<code>PS_CONTROL_001</code> once control changes).
+        Imported deny lists add <code>PS_POLICY_003</code>. Details: <Link href="/docs/control-epochs">Control epochs</Link>.
+      </p>
+
       <h2 id="loosening-delay">Loosening delay</h2>
       <p>
         A change that makes the rules weaker waits before it takes effect; a change that makes them stronger applies at once.

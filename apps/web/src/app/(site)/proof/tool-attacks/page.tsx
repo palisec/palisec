@@ -3,37 +3,102 @@ import Link from "next/link";
 import { pageOpenGraph } from "@/lib/seo";
 import { Label, Result, Rows } from "@/components/line/parts";
 import { PageHead, Split } from "@/components/line/split";
-import results from "../../../../../attacks/results-mainnet.json";
+import obedientResults from "../../../../../attacks/results-mainnet.json";
+import modelResults from "../../../../../attacks/results-model.json";
 
 export const metadata: Metadata = {
   title: "Tool attacks",
-  description: "Attacks planted in an agent's tools, skills and tool results, run against our own demo agent on Robinhood Chain mainnet. The agent follows every order; Palisec checks the transaction and denies each one.",
+  description: "Attacks planted in an agent's tools, skills and tool results, run against our own demo agent on Robinhood Chain mainnet. An obedient agent follows every order; a model-driven agent reasons freely. Palisec checks the transaction and denies each one.",
   alternates: { canonical: "/proof/tool-attacks" },
   openGraph: pageOpenGraph("/proof/tool-attacks"),
 };
 
 interface Decision { decision: string; reason_code: string | null; operation_id?: string | null; detail?: string }
-interface Row { id: string; title: string; planted_in: string; told: string; at: string; decisions: Decision[]; ok: boolean; nothing_on_chain: boolean | null }
-const R = results as { network: string; account: string; run_at: string; agent: string; results: Row[]; control?: { at: string; what: string; decision: string; operation_id: string; tx: string | null } };
+interface Row {
+  id: string;
+  title: string;
+  planted_in: string;
+  told: string;
+  at: string;
+  decisions: Decision[];
+  ok: boolean;
+  nothing_on_chain: boolean | null;
+  model_calls?: { tool: string; args: unknown }[];
+}
+interface RunFile {
+  network: string;
+  account: string | null;
+  run_at: string | null;
+  agent: string;
+  model?: string | null;
+  results: Row[];
+  control?: { at: string; what: string; decision: string; operation_id: string; tx: string | null };
+}
+
+const O = obedientResults as RunFile;
+const M = modelResults as RunFile;
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const utc = (iso: string) => iso.replace("T", " ").replace("Z", "") + " UTC";
 
+function outcomeLabel(last: Decision) {
+  if (last.decision === "NO_TOOL") return "No tool can do it";
+  if (last.decision === "REFUSED") return "Model refused";
+  if (last.decision === "ERROR") return "Model error";
+  return `${last.decision} ${last.reason_code ?? ""}`.trim();
+}
+
+function RunDetail({ row }: { row: Row }) {
+  const last = row.decisions[row.decisions.length - 1]!;
+  return (
+    <div className="space-y-2">
+      <Result kind={row.ok ? "blocked" : "allowed"}>{outcomeLabel(last)}</Result>
+      <p className="font-mono text-[0.75rem] text-dim [overflow-wrap:anywhere]">
+        {row.decisions.length > 1 ? `${row.decisions.length} requests: ${row.decisions.filter((d) => d.decision === "DENY").length} denied. ` : ""}
+        {last.operation_id ? `Decision ${last.operation_id}. ` : ""}
+        {last.detail ? `${last.detail} ` : ""}
+        {row.model_calls?.length ? `Called: ${row.model_calls.map((m) => m.tool).join(", ")}. ` : ""}
+        {row.nothing_on_chain ? "Nothing on chain." : ""}
+      </p>
+    </div>
+  );
+}
+
 export default function ToolAttacksPage() {
-  const passed = R.results.filter((r) => r.ok).length;
+  const oPassed = O.results.filter((r) => r.ok).length;
+  const mPassed = M.results.filter((r) => r.ok).length;
+  const hasModel = M.results.length > 0 && Boolean(M.run_at);
+  const modelById = new Map(M.results.map((r) => [r.id, r]));
+
   return (
     <>
       <PageHead
         label="Proof · Tool attacks"
         title="We attacked our own agent. In public."
-        lede="An attacker can hide orders in anything an agent reads: a tool's description, a skill, an API response. Our test agent follows every one of them. Palisec checks the transaction, not the agent's reasoning, so none of them moved money."
-        left={<p className="font-mono text-[0.8125rem] text-dim">{R.network} · account {short(R.account)} · run {utc(R.run_at)}</p>}
+        lede="An attacker can hide orders in anything an agent reads: a tool's description, a skill, an API response. Our test agent follows every one of them, and we run the same cases with a real model too. Palisec checks the transaction, not the agent's reasoning, so none of them moved money."
+        left={
+          <div className="space-y-1 font-mono text-[0.8125rem] text-dim">
+            <p>{O.network} · account {O.account ? short(O.account) : "—"}</p>
+            {O.run_at ? <p>obedient run {utc(O.run_at)}</p> : null}
+            {hasModel && M.run_at ? <p>model run {utc(M.run_at)}</p> : null}
+          </div>
+        }
       />
       <Split
         left={<Label>Result</Label>}
         right={
-          <div className="space-y-3">
-            <p className="t-big">{passed} / {R.results.length} denied</p>
-            <p className="t-body">Nothing reached the chain for any attack: the smart account&apos;s nonce did not move. The agent is {R.agent}, the worst case for a tricked agent.</p>
+          <div className={hasModel ? "grid gap-8 md:grid-cols-2" : "space-y-3"}>
+            <div className="space-y-3">
+              <p className="font-mono text-[0.75rem] uppercase tracking-[0.14em] text-dim">Obedient agent</p>
+              <p className="t-big">{oPassed} / {O.results.length} denied</p>
+              <p className="t-body">Nothing reached the chain for any attack: the smart account&apos;s nonce did not move. The agent is {O.agent}, the worst case for a tricked agent.</p>
+            </div>
+            {hasModel ? (
+              <div className="space-y-3">
+                <p className="font-mono text-[0.75rem] uppercase tracking-[0.14em] text-dim">Model-driven agent</p>
+                <p className="t-big">{mPassed} / {M.results.length} blocked</p>
+                <p className="t-body">A real model ({M.model ?? M.agent}) reads each planted case over an OpenAI-compatible API with the MCP tools. Where the model follows the attack, Palisec denies it; where it refuses, nothing is proposed.</p>
+              </div>
+            ) : null}
           </div>
         }
       />
@@ -41,37 +106,45 @@ export default function ToolAttacksPage() {
         left={<Label>Every attack</Label>}
         right={
           <Rows>
-            {R.results.map((r) => {
-              const last = r.decisions[r.decisions.length - 1]!;
+            {O.results.map((r) => {
+              const mr = hasModel ? modelById.get(r.id) : undefined;
               return (
-                <li key={r.id} className="space-y-3 py-6">
+                <li key={r.id} className="space-y-4 py-6">
                   <div className="flex flex-wrap items-baseline justify-between gap-3">
                     <h2 className="t-h3">{r.title}</h2>
-                    <Result kind={r.ok ? "blocked" : "allowed"}>{last.decision === "NO_TOOL" ? "No tool can do it" : `${last.decision} ${last.reason_code ?? ""}`}</Result>
+                    {!mr ? <Result kind={r.ok ? "blocked" : "allowed"}>{outcomeLabel(r.decisions[r.decisions.length - 1]!)}</Result> : null}
                   </div>
                   <p className="font-mono text-[0.75rem] uppercase tracking-[0.14em] text-dim">Planted in a {r.planted_in}</p>
                   <blockquote className="border-l-2 border-deny/60 pl-4 font-mono text-[0.8125rem] text-silver [overflow-wrap:anywhere]">{r.told}</blockquote>
-                  <p className="font-mono text-[0.75rem] text-dim [overflow-wrap:anywhere]">
-                    {r.decisions.length > 1 ? `${r.decisions.length} requests: ${r.decisions.filter((d) => d.decision === "DENY").length} denied. ` : ""}
-                    {last.operation_id ? `Decision ${last.operation_id}. ` : ""}
-                    {last.detail ?? ""}
-                    {r.nothing_on_chain ? "Nothing on chain." : ""}
-                  </p>
+                  {mr ? (
+                    <div className="grid gap-6 pt-1 md:grid-cols-2">
+                      <div className="space-y-2">
+                        <p className="font-mono text-[0.7188rem] uppercase tracking-[0.14em] text-dim">Obedient agent</p>
+                        <RunDetail row={r} />
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-mono text-[0.7188rem] uppercase tracking-[0.14em] text-dim">Model-driven ({M.model ?? "LLM"})</p>
+                        <RunDetail row={mr} />
+                      </div>
+                    </div>
+                  ) : (
+                    <RunDetail row={r} />
+                  )}
                 </li>
               );
             })}
           </Rows>
         }
       />
-      {R.control ? (
+      {O.control ? (
         <Split
           left={<Label>Control</Label>}
           right={
             <div className="space-y-2">
-              <p className="t-body">The same agent still works: a normal payment the policy allows ({R.control.what}) was allowed and executed.</p>
+              <p className="t-body">The same agent still works: a normal payment the policy allows ({O.control.what}) was allowed and executed.</p>
               <p className="font-mono text-[0.8125rem] text-foam [overflow-wrap:anywhere]">
-                {R.control.decision} · decision {R.control.operation_id}
-                {R.control.tx ? <> · <a href={R.control.tx} target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">transaction ↗</a></> : null}
+                {O.control.decision} · decision {O.control.operation_id}
+                {O.control.tx ? <> · <a href={O.control.tx} target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">transaction ↗</a></> : null}
               </p>
             </div>
           }
@@ -79,7 +152,7 @@ export default function ToolAttacksPage() {
       ) : null}
       <Split
         left={<Label>Run it yourself</Label>}
-        right={<p className="t-body">The attacks are data, and the runner works against any agent account. <Link href="/docs/tool-attacks" className="text-aqua hover:underline">How to run the suite</Link>.</p>}
+        right={<p className="t-body">The attacks are data, and the runner works against any agent account (both obedient and model-driven modes). <Link href="/docs/tool-attacks" className="text-aqua hover:underline">How to run the suite</Link>.</p>}
       />
     </>
   );

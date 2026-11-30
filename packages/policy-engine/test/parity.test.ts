@@ -17,6 +17,7 @@ import { evalCase, validateCase, type EvalCase } from "./cases";
 import { SPEND_CASES } from "../../policy-schema/test/spend-cases";
 import { STOP_CASES, STOP_STATE } from "../../policy-schema/test/account-stop-cases";
 import { TREASURY_CASES } from "../../policy-schema/test/treasury-cases";
+import { CONTROL_CASES, CONTROL_STATE } from "../../policy-schema/test/control-cases";
 // @ts-expect-error plain ESM helper without types
 import { sourceHash } from "../../../services/policy-engine/source-hash.mjs";
 
@@ -197,6 +198,16 @@ describe("treasury guard cases: both engines agree", () => {
       const ref = evaluate(c.policy, c.intent, c.state, c.env);
       expect([ref.decision, ref.reason_code]).toEqual([c.decision, c.code]);
       expect(sameJson(evaluateRust(c.policy, c.intent, c.state, c.env), ref)).toBeNull();
+    });
+});
+
+describe("schema 1.7 and deny list cases: both engines agree", () => {
+  for (const c of CONTROL_CASES)
+    it(c.name, () => {
+      const ref = evaluate(c.policy, c.intent, CONTROL_STATE, c.env);
+      expect([ref.decision, ref.reason_code]).toEqual([c.decision, c.code]);
+      expect(sameJson(evaluateRust(c.policy, c.intent, CONTROL_STATE, c.env), ref)).toBeNull();
+      expect(sameJson(validateRust(c.policy), validatePolicy(c.policy))).toBeNull();
     });
 });
 

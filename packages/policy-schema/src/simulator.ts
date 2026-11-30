@@ -1,5 +1,6 @@
 import { REASON_CODES, RETRYABLE, type ReasonCode } from "./codes";
 import type {
+  AccountConfigKind,
   AssetSimulation,
   CheckResult,
   Environment,
@@ -140,6 +141,8 @@ export function evaluate(
 
   run("account_stop", "Emergency stop engaged by the account on the registry", () => accountStopCheck(policy!, intent, env, selector, value));
 
+  run("control", "Control of the account (Standard No. 1)", () => controlCheck(policy!, env));
+
   run("chain", "Chain and account binding", () => {
     if (intent.chain_id !== policy!.account.chain_id)
       return { status: "fail", code: "PS_TARGET_001", detail: `Chain ${intent.chain_id} does not match policy chain ${policy!.account.chain_id}.` };
@@ -153,6 +156,10 @@ export function evaluate(
     if (hit) return { status: "fail", code: "PS_POLICY_002", detail: "Target is on the explicit denylist. Deny overrides allow." };
     return { status: "pass", detail: "No deny rule matched." };
   });
+
+  run("deny_feed", "Imported deny lists", () => denyFeedCheck(intent, env));
+
+  run("account_config", "Changes to the account's own configuration", () => accountConfigCheck(policy!, intent, selector));
 
   const entry = policy?.contracts.allowlist.find((e) => e.address.toLowerCase() === intent.to.toLowerCase());
 
@@ -717,6 +724,66 @@ function accountStopCheck(policy: Policy, intent: Intent, env: Environment, sele
   if (recipient !== null && exits.includes(recipient))
     return { status: "pass", detail: `The account engaged its stop; a withdrawal to exit address ${recipient} stays allowed.` };
   return { status: "fail", code: "PS_PAUSED_001", detail: "The account engaged its emergency stop on the registry. Nothing that adds risk is co-signed until the account lifts it." };
+}
+
+// ---------------------------------------------------------------- schema 1.7
+
+/** Safe configuration selectors and the kinds each one changes (a call from the account to itself). */
+export const SAFE_CONFIG_SELECTORS: Record<string, { name: string; kinds: AccountConfigKind[] }> = {
+  "0x0d582f13": { name: "addOwnerWithThreshold", kinds: ["owners", "threshold"] },
+  "0xf8dc5dd9": { name: "removeOwner", kinds: ["owners", "threshold"] },
+  "0xe318b52b": { name: "swapOwner", kinds: ["owners"] },
+  "0x694e80c3": { name: "changeThreshold", kinds: ["threshold"] },
+  "0x610b5925": { name: "enableModule", kinds: ["modules"] },
+  "0xe009cfde": { name: "disableModule", kinds: ["modules"] },
+  "0xe19a9dd9": { name: "setGuard", kinds: ["guard"] },
+  "0xe068df37": { name: "setModuleGuard", kinds: ["guard"] },
+  "0xf08a0323": { name: "setFallbackHandler", kinds: ["fallback_handler"] },
+};
+
+function accountConfigCheck(policy: Policy, intent: Intent, selector: string | null): Outcome {
+  const hit = selector !== null && intent.to.toLowerCase() === intent.from.toLowerCase() ? SAFE_CONFIG_SELECTORS[selector] : undefined;
+  if (!hit) return { status: "pass", detail: "Not a change to the account's own configuration." };
+  const allowed = policy.account_config?.allow ?? [];
+  const missing = hit.kinds.filter((k) => !allowed.includes(k));
+  if (missing.length)
+    return { status: "fail", code: "PS_SAFE_001", detail: `${hit.name} changes the account's ${missing.join(" and ").replace("_", " ")}; the policy does not allow it.` };
+  return { status: "pass", detail: `${hit.name} is a configuration change the policy allows (${hit.kinds.join(", ")}).` };
+}
+
+export const CONTROL_MAX_AGE = 60;
+
+function controlCheck(policy: Policy, env: Environment): Outcome {
+  const b = policy.control_binding;
+  if (!b) return { status: "pass", detail: "The policy is not bound to a control fingerprint." };
+  const raw = env.control;
+  if (raw === undefined || raw === null)
+    return { status: "fail", code: "PS_STATE_001", detail: "The account's control fingerprint could not be read, so the request fails closed." };
+  const c = recordOf(raw, "control");
+  const guarded = boolOf(c.guarded, "control.guarded");
+  const age = env.now - intOf(c.observed_at, "control.observed_at");
+  const fp = str(c.fingerprint, "control.fingerprint").toLowerCase();
+  if (age > CONTROL_MAX_AGE) return { status: "fail", code: "PS_STATE_001", detail: `The control read is ${age}s old; maximum is ${CONTROL_MAX_AGE}s.` };
+  if (!guarded) return { status: "fail", code: "PS_CONTROL_001", detail: "The resolver reports this control path as unguarded, so no grant can be trusted." };
+  if (fp !== b.fingerprint.toLowerCase())
+    return { status: "fail", code: "PS_CONTROL_001", detail: `Control of the account changed since the policy was published (fingerprint ${fp}). Grants from the earlier controller are refused until the current controller publishes the policy again.` };
+  return { status: "pass", detail: "Control fingerprint matches the published policy." };
+}
+
+const WORD_ADDRESS = /^0{24}([0-9a-f]{40})$/;
+
+function denyFeedCheck(intent: Intent, env: Environment): Outcome {
+  const feed = env.deny_feed;
+  if (feed === undefined) return { status: "pass", detail: "No imported deny list is applied." };
+  if (!Array.isArray(feed) || feed.some((a) => typeof a !== "string")) bad("deny_feed must be an array of strings");
+  const set = new Set(feed.map((a) => a.toLowerCase()));
+  if (set.has(intent.to.toLowerCase())) return { status: "fail", code: "PS_POLICY_003", detail: `Target ${intent.to.toLowerCase()} is on an imported deny list.` };
+  const d = intent.data.toLowerCase();
+  for (let i = 10; i + 64 <= d.length; i += 64) {
+    const m = WORD_ADDRESS.exec(d.slice(i, i + 64));
+    if (m && set.has("0x" + m[1])) return { status: "fail", code: "PS_POLICY_003", detail: `The call names 0x${m[1]}, which is on an imported deny list.` };
+  }
+  return { status: "pass", detail: `No address in the call is on the imported deny lists (${set.size} entries).` };
 }
 
 // ---------------------------------------------------------------- token spend (schema 1.5)

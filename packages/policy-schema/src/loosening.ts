@@ -261,6 +261,30 @@ function walk(path: string, a: unknown, b: unknown, out: PolicyChange[]) {
       return void out.push({ path, kind: s.enabled === true ? "loosening" : "tightening", from: a, to: null, note: "treasury guard removed" });
     }
   }
+  if (path === "$.account_config.allow") {
+    // Each kind listed allows one more kind of change to the account's own configuration.
+    if (!Array.isArray(a) || !Array.isArray(b)) return void out.push({ path, kind: "loosening", from: a ?? null, to: b ?? null, note: "allowed configuration changes replaced" });
+    for (const v of b) if (!a.includes(v)) out.push({ path, kind: "loosening", from: null, to: v, note: `account configuration change allowed: ${String(v)}` });
+    for (const v of a) if (!b.includes(v)) out.push({ path, kind: "tightening", from: v, to: null, note: `account configuration change no longer allowed: ${String(v)}` });
+    return;
+  }
+  if (path === "$.account_config") {
+    const kinds = (v: unknown) => (typeof v === "object" && v !== null && Array.isArray((v as Record<string, unknown>).allow) ? ((v as Record<string, unknown>).allow as unknown[]).length : 1);
+    if (a === undefined && b && typeof b === "object")
+      return void out.push({ path, kind: kinds(b) > 0 ? "loosening" : "tightening", from: null, to: b, note: "allowed account configuration changes added" });
+    if (b === undefined && a && typeof a === "object")
+      return void out.push({ path, kind: "tightening", from: a, to: null, note: "allowed account configuration changes removed" });
+  }
+  if (path.startsWith("$.control_binding.") && a !== undefined && b !== undefined)
+    return void out.push({ path, kind: "loosening", from: a, to: b, note: path.endsWith("fingerprint") ? "control fingerprint re-bound (the current controller publishes again)" : `control binding ${path.slice(18)} changed` });
+  if (path === "$.control_binding") {
+    // Binding to a control fingerprint can only deny more; removing it loosens. Any change inside it (a new
+    // fingerprint after a sale, another resolver or token) is loosening: it is how a new controller re-publishes.
+    if (a === undefined && b && typeof b === "object")
+      return void out.push({ path, kind: "tightening", from: null, to: b, note: "bound to a control fingerprint (Standard No. 1)" });
+    if (b === undefined && a && typeof a === "object")
+      return void out.push({ path, kind: "loosening", from: a, to: null, note: "control binding removed" });
+  }
   if (path === "$.asset_safety.on_simulation_unavailable")
     return void out.push({ path, kind: b === "deny" ? "tightening" : "loosening", from: a, to: b, note: `no simulation: ${String(a)} to ${String(b)}` });
   if (path === "$.proven_record") {

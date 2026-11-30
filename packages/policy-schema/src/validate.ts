@@ -1,4 +1,4 @@
-import { SCHEMA_VERSIONS, type Policy } from "./types";
+import { ACCOUNT_CONFIG_KINDS, SCHEMA_VERSIONS, type Policy } from "./types";
 
 export interface ValidationError {
   path: string;
@@ -56,9 +56,10 @@ export function validatePolicy(doc: unknown): ValidationError[] {
   fields(doc, $, [
     "schema_version", "policy_id", "version", "account", "status",
     "limits", "cooldowns", "contracts", "human_approval", "failure_mode", "asset_safety", "upoch_recovery", "loss_limit", "proven_record", "token_spend", "treasury_guard",
+    "account_config", "control_binding",
   ]);
 
-  if (!(SCHEMA_VERSIONS as readonly unknown[]).includes(doc.schema_version)) err("$.schema_version", 'must be "1.0", "1.1", "1.2", "1.3", "1.4", "1.5" or "1.6"');
+  if (!(SCHEMA_VERSIONS as readonly unknown[]).includes(doc.schema_version)) err("$.schema_version", 'must be "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6" or "1.7"');
   if (typeof doc.policy_id !== "string" || !POLICY_ID.test(doc.policy_id))
     err("$.policy_id", "must be 3-64 chars of a-z, 0-9, _");
   int(doc, "version", $, 1, 2 ** 31 - 1);
@@ -254,6 +255,29 @@ export function validatePolicy(doc: unknown): ValidationError[] {
       if (tg.approvals !== "exact_to_venues") err(`${p}.approvals`, 'must be "exact_to_venues"');
       bool(tg, "protect_liquidity", p);
       int(tg, "locked_until", p, 0, 32503680000);
+    }
+  }
+
+  if (doc.account_config !== undefined) {
+    if (!atLeast(doc.schema_version, "1.7")) err("$.account_config", 'requires schema_version "1.7" or later');
+    const ac = obj(doc, "account_config", $);
+    if (ac) {
+      fields(ac, "$.account_config", ["allow"]);
+      const a = ac.allow;
+      if (!Array.isArray(a) || a.some((k) => !(ACCOUNT_CONFIG_KINDS as readonly unknown[]).includes(k)) || new Set(a).size !== a.length)
+        err("$.account_config.allow", 'must be a list of distinct kinds: "owners", "threshold", "modules", "guard", "fallback_handler"');
+    }
+  }
+
+  if (doc.control_binding !== undefined) {
+    if (!atLeast(doc.schema_version, "1.7")) err("$.control_binding", 'requires schema_version "1.7" or later');
+    const cb = obj(doc, "control_binding", $);
+    if (cb) {
+      const p = "$.control_binding";
+      fields(cb, p, ["resolver", "token", "token_id", "fingerprint"]);
+      for (const k of ["resolver", "token"]) if (typeof cb[k] !== "string" || !ADDRESS.test(cb[k] as string)) err(`${p}.${k}`, "must be an address");
+      uint(cb, "token_id", p);
+      if (typeof cb.fingerprint !== "string" || !/^0x[0-9a-f]{64}$/.test(cb.fingerprint)) err(`${p}.fingerprint`, "must be 32 bytes of lowercase hex");
     }
   }
 
