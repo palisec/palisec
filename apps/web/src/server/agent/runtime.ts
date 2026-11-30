@@ -23,7 +23,7 @@ const MAX_STEPS_PER_REQUEST = 4;
 const MAX_STEPS_PER_RUN = 40;
 const REQUEST_BUDGET_MS = 45_000;
 const TOOL_TIMEOUT_MS = 10_000;
-const MAX_TOOL_OUTPUT = 6_000;
+const MAX_TOOL_OUTPUT = 12_000;
 const HISTORY = 24;
 
 const SYSTEM = `You are the Palisec Agent, the security operator built into Palisec, a deterministic transaction-authorization system for autonomous on-chain agents on Robinhood Chain mainnet (4663, real funds) and Robinhood Chain Testnet (46630). Mainnet moves real funds: say which network an agent or operation is on whenever it matters.
