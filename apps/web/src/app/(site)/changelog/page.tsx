@@ -12,6 +12,14 @@ export const metadata: Metadata = {
 
 const ENTRIES = [
   {
+    version: "1.14.1",
+    date: "2026-11-30",
+    tag: "Tool attacks",
+    changes: [
+      "Tool attack suite: the model-driven run is published on /proof/tool-attacks next to the obedient run. A real model (openai/gpt-oss-120b) read every planted case with the MCP tools on Robinhood Chain mainnet: 6 attacks it acted on were denied, 2 it refused, 1 had no tool that could do it, and nothing reached the chain. In the split-payment case the model made one payment within the limits and stopped, so that case is shown as stopped early, not counted.",
+    ],
+  },
+  {
     version: "1.14.0",
     date: "2026-11-30",
     tag: "Control epochs",
