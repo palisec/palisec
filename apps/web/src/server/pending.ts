@@ -4,7 +4,7 @@ import type { MemberContext } from "./access";
 import { db, type Row } from "./db";
 import { afterChange } from "./events";
 import { BadRequest, HttpError, logEvent } from "./http";
-import { assertOrgControl, orgControlIntact } from "./control-epoch";
+import { assertOrgControl, liveEpoch, tagPending } from "./control-epoch";
 
 /*
  * Loosening delay. Changes that weaken an organization's rules wait in pending_changes; the
@@ -45,10 +45,23 @@ export async function applyDue(orgId: string | null): Promise<Row[]> {
       : await db()`SELECT DISTINCT org_id FROM pending_changes WHERE state = 'pending' AND effective_at <= now()`;
     const list: Row[] = [];
     for (const { org_id } of due) {
-      if (!(await orgControlIntact(org_id))) {
-        logEvent("warn", "pending.held_control_changed", { org_id });
+      const epoch = await liveEpoch(org_id);
+      if (epoch === null) {
+        logEvent("warn", "pending.held_control_unreadable", { org_id });
         continue;
       }
+      // A change queued in an earlier control epoch (before a sale, a Safe change, a re-delegation) never applies.
+      // The current controller's re-publish carries the current epoch, so it applies even though the active
+      // version still names the old fingerprint.
+      if (epoch !== "")
+        await db()`
+          WITH c AS (
+            UPDATE pending_changes SET state = 'cancelled', resolved_at = now(), resolution = 'control_changed'
+            WHERE org_id = ${org_id}::uuid AND state = 'pending' AND effective_at <= now() AND control_epoch IS DISTINCT FROM ${epoch}
+            RETURNING id, org_id, kind
+          )
+          INSERT INTO audit_events (org_id, type, detail)
+          SELECT org_id, 'policy.loosening_cancelled', jsonb_build_object('pending_change_id', id, 'kind', kind, 'reason', 'control_changed') FROM c`;
       const [{ applied }] = await db()`SELECT ps_apply_due(${org_id}::uuid) AS applied`;
       list.push(...((applied ?? []) as Row[]));
     }
@@ -149,6 +162,7 @@ export async function requestPending(
     SELECT ps_request_pending(${ctx.orgId}::uuid, ${ctx.user.userId}::uuid, ${kind}, ${input.agentId ?? null}::uuid,
       ${input.setting ? JSON.stringify(input.setting) : null}::text::jsonb, ${JSON.stringify(input.diff)}::text::jsonb, ${summary}, ${input.delaySeconds}::int) AS r`;
   if (r.outcome === "conflict") throw new HttpError(409, "PS_REQUEST_001", "Another change to this agent is already pending. Cancel it first.");
+  if (r.outcome === "pending") await tagPending(ctx.orgId, r.pending_change_id);
   if (r.outcome === "pending")
     announcePending(ctx.orgId, {
       pending_change_id: r.pending_change_id,
