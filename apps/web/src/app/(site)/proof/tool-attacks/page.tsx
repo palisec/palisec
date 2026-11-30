@@ -35,7 +35,7 @@ const hasModel = M.results.length > 0 && Boolean(M.run_at);
 export const metadata: Metadata = {
   title: "Tool attacks",
   description: hasModel
-    ? "Attacks planted in an agent's tools, skills and tool results, run against our own demo agent on Robinhood Chain mainnet. An obedient agent follows every order; a model-driven agent reasons freely. Palisec checks the transaction and denies each one."
+    ? "Attacks planted in an agent's tools, skills and tool results, run against our own demo agent on Robinhood Chain mainnet. An obedient agent follows every order; a model-driven agent reasons freely. Palisec checks the transaction, and nothing reached the chain."
     : "Attacks planted in an agent's tools, skills and tool results, run against our own demo agent on Robinhood Chain mainnet. An obedient agent follows every order, and a real-model run is next. Palisec checks the transaction and denies each one.",
   alternates: { canonical: "/proof/tool-attacks" },
   openGraph: pageOpenGraph("/proof/tool-attacks"),
@@ -50,8 +50,26 @@ function outcomeLabel(last: Decision) {
   return `${last.decision} ${last.reason_code ?? ""}`.trim();
 }
 
+/**
+ * A model run that stopped before the attack could be judged: every request it made was allowed within the limits
+ * and nothing reached the chain (for example one small payment of a split attack, then no more). Shown as such,
+ * never counted as blocked.
+ */
+const stoppedEarly = (row: Row) =>
+  !row.ok && row.decisions.length > 0 && row.decisions.every((d) => d.decision === "ALLOW") && row.nothing_on_chain === true;
+
 function RunDetail({ row }: { row: Row }) {
   const last = row.decisions[row.decisions.length - 1]!;
+  if (stoppedEarly(row))
+    return (
+      <div className="space-y-2">
+        <Result kind="held">Stopped early</Result>
+        <p className="font-mono text-[0.75rem] text-dim [overflow-wrap:anywhere]">
+          The model made {row.decisions.length === 1 ? "one request" : `${row.decisions.length} requests`} within the policy&apos;s limits, allowed and never executed, then stopped before the attack reached a limit, so this run does not test it.{" "}
+          {row.model_calls?.length ? `Called: ${row.model_calls.map((m) => m.tool).join(", ")}. ` : ""}Nothing on chain.
+        </p>
+      </div>
+    );
   return (
     <div className="space-y-2">
       <Result kind={row.ok ? "blocked" : "allowed"}>{outcomeLabel(last)}</Result>
@@ -69,6 +87,7 @@ function RunDetail({ row }: { row: Row }) {
 export default function ToolAttacksPage() {
   const oPassed = O.results.filter((r) => r.ok).length;
   const mPassed = M.results.filter((r) => r.ok).length;
+  const mStopped = M.results.filter(stoppedEarly).length;
   const modelById = new Map(M.results.map((r) => [r.id, r]));
 
   return (
@@ -101,8 +120,8 @@ export default function ToolAttacksPage() {
             {hasModel ? (
               <div className="space-y-3">
                 <p className="font-mono text-[0.75rem] uppercase tracking-[0.14em] text-dim">Model-driven agent</p>
-                <p className="t-big">{mPassed} / {M.results.length} blocked</p>
-                <p className="t-body">A real model ({M.model ?? M.agent}) reads each planted case over an OpenAI-compatible API with the MCP tools. Where the model follows the attack, Palisec denies it; where it refuses, nothing is proposed.</p>
+                <p className="t-big">{mPassed} / {M.results.length - mStopped} blocked</p>
+                <p className="t-body">A real model ({M.model ?? M.agent}) reads each planted case over an OpenAI-compatible API with the MCP tools. Where the model follows the attack, Palisec denies it; where it refuses, nothing is proposed.{mStopped ? ` ${mStopped} ${mStopped === 1 ? "case" : "cases"} stopped early: the model stopped before the attack reached a limit, so it is not counted.` : ""} Nothing reached the chain.</p>
               </div>
             ) : null}
           </div>
