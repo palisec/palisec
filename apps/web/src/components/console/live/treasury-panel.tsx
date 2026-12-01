@@ -40,7 +40,12 @@ export function TreasuryPanel({ account, chainId }: { account: string; chainId: 
         ]}
       />
       <p className="text-[12px] text-muted">{t.recovery.explanation}</p>
-      <Link href={`/r/${account}`} className="text-[12px] text-aqua underline underline-offset-4">Public page</Link>
+      <div className="flex flex-wrap gap-4">
+        <Link href={`/r/${account}`} className="text-[12px] text-aqua underline underline-offset-4">Public page</Link>
+        {!bound && (
+          <Link href={`/console/smart-accounts?bind=${account}#fully-bound`} className="text-[12px] text-aqua underline underline-offset-4">Make it fully bound</Link>
+        )}
+      </div>
     </Panel>
   );
 }

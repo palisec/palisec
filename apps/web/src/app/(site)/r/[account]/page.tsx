@@ -72,6 +72,11 @@ async function TreasuryBody({ params }: { params: Promise<{ account: string }> }
           <div className={`space-y-4 rounded-[0.875rem] border p-6 ${bound ? "border-allow/40" : warn ? "border-deny/50 bg-deny/[0.06]" : "border-review/50"}`} role={warn ? "alert" : undefined}>
             <Result kind={bound ? "allowed" : warn ? "blocked" : "held"}>{RECOVERY_TITLE[t.recovery.state]}</Result>
             <p className="t-body">{t.recovery.explanation}</p>
+            {bound ? (
+              <p className="t-body text-dim">
+                What fully bound means: every transaction needs two of the three owners. The agent&apos;s key cannot move funds alone, Palisec&apos;s co-signer signs only what the policy allows, and the third owner is a timelock: anything it does must be proposed in public and waits out its delay, longer than the lock, before it can run. Nobody holds the timelock&apos;s admin role, so that delay cannot be shortened in secret.
+              </p>
+            ) : null}
             {t.recovery.owners.length > 0 ? (
               <Rows>
                 {t.recovery.owners.map((o) => (
@@ -84,7 +89,7 @@ async function TreasuryBody({ params }: { params: Promise<{ account: string }> }
                 ))}
               </Rows>
             ) : null}
-            <p className="font-mono text-[0.75rem] text-dim">Threshold {t.recovery.threshold ?? "—"} of {t.recovery.owners.length || "—"}. <Link href="/docs/treasury-guard#fully-bound" className="underline hover:text-aqua">How to make it fully bound</Link></p>
+            <p className="font-mono text-[0.75rem] text-dim">Threshold {t.recovery.threshold ?? "—"} of {t.recovery.owners.length || "—"}. <Link href="/docs/treasury-guard#fully-bound" className="underline hover:text-aqua">{bound ? "What makes it fully bound" : "How to make it fully bound"}</Link></p>
           </div>
         }
       />

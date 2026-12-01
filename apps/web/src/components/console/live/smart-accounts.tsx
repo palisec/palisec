@@ -8,6 +8,7 @@ import { connectAs, type Eip1193 } from "@/lib/browser-wallet";
 import { shortHex } from "@/lib/units";
 import { Btn, Empty, Field, inputCls, KV, Mono, Notice, PageTitle, Panel, Pill } from "../kit";
 import { LoadError, Loading, thCls, useAction } from "./common";
+import { FullyBoundPanel } from "./fully-bound";
 import { ExecutionDownNotice, useHealth } from "./health";
 import { api, can, useConsoleSession, useLive } from "./session";
 
@@ -167,6 +168,11 @@ export function LiveSmartAccounts() {
                 </table>
               )}
             </Panel>
+
+            <FullyBoundPanel
+              chainId={chain}
+              accounts={[...new Set(cfg.data.agents.filter((a) => a.account?.enforced).map((a) => a.account!.address))]}
+            />
 
             <Panel title="Create a smart account" bodyClassName="space-y-4 p-4">
               {!operate ? (
