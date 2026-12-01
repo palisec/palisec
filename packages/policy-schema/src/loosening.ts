@@ -56,6 +56,8 @@ const NUMERIC: Record<string, { looserWhen: "higher" | "lower"; label: string }>
   "$.proven_record.unlocked_limits.hourly_budget_usd_micros": { looserWhen: "higher", label: "unlocked hourly budget" },
   "$.token_spend.max_transaction_usd_micros": { looserWhen: "higher", label: "per-transaction USD limit (ETH and tokens)" },
   "$.token_spend.max_closed_market_price_age_seconds": { looserWhen: "higher", label: "accepted stock-token price age for token spend while markets are closed" },
+  "$.token_safety.max_report_age_seconds": { looserWhen: "higher", label: "accepted token safety report age" },
+  "$.token_safety.watch_review_above_usd_micros": { looserWhen: "higher", label: "exposure at which a watched token is held for a person" },
 };
 
 /** Loss limits where 0 means "not used", the loosest value of all. */
@@ -70,6 +72,7 @@ const ADDRESS_SETS: Record<string, string> = {
   "$.loss_limit.exit_addresses": "exit address (withdrawals allowed while paused)",
   "$.treasury_guard.allowed_destinations": "allowed destination for the project token",
   "$.treasury_guard.allowed_sell_venues": "allowed sell venue for the project token",
+  "$.token_safety.exempt_tokens": "token exempt from token safety reports",
 };
 
 /** Booleans: the value that is stricter. */
@@ -86,6 +89,7 @@ const STRICT_BOOL: Record<string, { strict: boolean; label: string }> = {
   "$.token_spend.require_output_to_account": { strict: true, label: "a swap's output must return to the account" },
   "$.treasury_guard.enabled": { strict: true, label: "treasury guard" },
   "$.treasury_guard.protect_liquidity": { strict: true, label: "liquidity protected" },
+  "$.token_safety.enabled": { strict: true, label: "token safety reports" },
 };
 
 function numeric(path: string, from: unknown, to: unknown): PolicyChange {
@@ -284,6 +288,24 @@ function walk(path: string, a: unknown, b: unknown, out: PolicyChange[]) {
       return void out.push({ path, kind: "tightening", from: null, to: b, note: "bound to a control fingerprint (Standard No. 1)" });
     if (b === undefined && a && typeof a === "object")
       return void out.push({ path, kind: "loosening", from: a, to: null, note: "control binding removed" });
+  }
+  if (path === "$.token_safety.on_incomplete")
+    return void out.push({ path, kind: b === "deny" ? "tightening" : "loosening", from: a, to: b, note: `no complete token safety report: ${String(a)} to ${String(b)}` });
+  if (path === "$.token_safety.on_watch") {
+    // deny is strictest, then review, then allow.
+    const rank = (v: unknown) => (v === "deny" ? 2 : v === "review" ? 1 : v === "allow" ? 0 : -1);
+    return void out.push({ path, kind: rank(b) > rank(a) && rank(a) >= 0 ? "tightening" : "loosening", from: a, to: b, note: `token on watch: ${String(a)} to ${String(b)}` });
+  }
+  if (path === "$.token_safety") {
+    // Adding the rule can only deny or hold more (or, switched off, change nothing); removing an active one loosens.
+    if (a === undefined && b && typeof b === "object") {
+      const s = b as Record<string, unknown>;
+      return void out.push({ path, kind: "tightening", from: null, to: b, note: `token safety reports added (${s.enabled === true ? "on" : "off"})` });
+    }
+    if (b === undefined && a && typeof a === "object") {
+      const s = a as Record<string, unknown>;
+      return void out.push({ path, kind: s.enabled === true ? "loosening" : "tightening", from: a, to: null, note: "token safety reports removed" });
+    }
   }
   if (path === "$.asset_safety.on_simulation_unavailable")
     return void out.push({ path, kind: b === "deny" ? "tightening" : "loosening", from: a, to: b, note: `no simulation: ${String(a)} to ${String(b)}` });

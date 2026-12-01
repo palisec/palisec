@@ -193,6 +193,40 @@ function assetSimulation(r: Rng, now: number): Record<string, unknown> {
 }
 
 /** Schema 1.6 treasury guard over one of the generated tokens, mostly valid and enabled. */
+function tokenSafety(r: Rng): Record<string, unknown> {
+  return {
+    enabled: chance(r, 0.9),
+    source: "qproof",
+    on_incomplete: pick(r, ["deny", "review"]),
+    on_watch: pick(r, ["allow", "review", "deny"]),
+    watch_review_above_usd_micros: pick(r, ["0", "1000000", digits(r, int(r, 1, 12))]),
+    max_report_age_seconds: pick(r, [60, 900, 3600, 604800]),
+    fetch: pick(r, ["cached", "paid"]),
+    exempt_tokens: TOKENS.slice(1).filter(() => chance(r, 0.25)),
+  };
+}
+
+/** QProof reports as the server would pass them: some tokens missing, every level, stale and old reports. */
+function tokenSafetyInput(r: Rng, now: number): Record<string, unknown> {
+  const reports = TOKENS.slice(1).filter(() => chance(r, 0.75)).map((token) => {
+    const none = chance(r, 0.12);
+    return {
+      token: chance(r, 0.2) ? token.toUpperCase().replace("0X", "0x") : token,
+      held: chance(r, 0.3),
+      level: none ? null : pick(r, ["clear", "watch", "watch", "watch", "danger", "incomplete", "info"]),
+      sellable: chance(r, 0.25) ? null : chance(r, 0.85),
+      required_missing: pick(r, [0, 0, 0, 1, 2]),
+      stale: chance(r, 0.15),
+      checked_at: none || chance(r, 0.05) ? null : now - pick(r, [0, 30, 30, 900, 3601, 700000]),
+      block: chance(r, 0.1) ? null : int(r, 1, 200_000_000),
+      report_url: chance(r, 0.1) ? null : `https://qhooks.com/proof/robinhood/${token}`,
+      flags: chance(r, 0.3) ? [pick(r, ["honeypot", "mintable", "owner"])] : [],
+    };
+  });
+  if (chance(r, 0.03)) reports.push({ token: TOKENS[1]!, held: false, level: "unknown" } as never);
+  return { observed_at: now - int(r, 0, 30), reports };
+}
+
 function treasuryGuard(r: Rng): Record<string, unknown> {
   const venues = POOL.filter(() => chance(r, 0.4));
   return {
@@ -306,6 +340,10 @@ function policyFor(r: Rng): unknown {
     p.schema_version = chance(r, 0.96) ? "1.6" : "1.5";
     p.treasury_guard = treasuryGuard(r);
   }
+  if (chance(r, 0.3)) {
+    p.schema_version = chance(r, 0.96) ? "1.8" : "1.7";
+    p.token_safety = tokenSafety(r);
+  }
   if (chance(r, 0.06)) return mutatePolicy(r, p, int(r, 1, 3));
   return p;
 }
@@ -359,6 +397,7 @@ export function evalCase(seed: number): EvalCase {
     if (chance(r, 0.1)) (sim.allowances_after as unknown[]).push({ token: pick(r, TOKENS.slice(1)), spender: pick(r, POOL), amount: pick(r, ["0", "5000"]) });
   }
   if (sim && chance(r, 0.7)) sim.transfers_out = transfersOut(r);
+  if (chance(r, 0.6)) env.token_safety = chance(r, 0.1) ? null : tokenSafetyInput(r, now);
   if (chance(r, 0.6))
     env.treasury = chance(r, 0.1)
       ? null
@@ -427,6 +466,17 @@ export function evalCase(seed: number): EvalCase {
           unavailable: chance(r, 0.85) ? [] : [pick(r, TOKENS)],
         };
         if (sim && chance(r, 0.8)) Object.assign(sim, { observed_at: now - int(r, 0, 60), reverted: false });
+      }
+      if (p.token_safety && chance(r, 0.6)) {
+        // Fresh reports for every token, so the level and the policy's watch rule decide.
+        Object.assign(p.token_safety, { enabled: true, max_report_age_seconds: 3600, on_watch: pick(r, ["review", "review", "deny", "allow"]), watch_review_above_usd_micros: pick(r, ["0", "0", "1"]) });
+        env.token_safety = {
+          observed_at: now - 1,
+          reports: TOKENS.slice(1).map((token) => ({
+            token, held: chance(r, 0.2), level: pick(r, ["clear", "watch", "watch", "info", "danger"]), sellable: chance(r, 0.9) ? true : null,
+            required_missing: 0, stale: false, checked_at: now - int(r, 0, 60), block: 1000, report_url: null, flags: [],
+          })),
+        };
       }
       if (p.asset_safety && sim && chance(r, 0.7)) {
         coherentAsset(r, intent, sim);
@@ -511,6 +561,7 @@ export function mutatePolicy(r: Rng, doc: unknown, times: number): unknown {
 export function validateCase(seed: number): unknown {
   const r = rng(seed ^ 0x5bd1e995);
   if (chance(r, 0.03)) return pick(r, [null, 5, "policy", [], [EXAMPLE_POLICY]]);
+  if (chance(r, 0.1)) return mutatePolicy(r, { ...clone(EXAMPLE_POLICY), schema_version: "1.8", token_safety: tokenSafety(r) }, int(r, 0, 5));
   if (chance(r, 0.12)) return mutatePolicy(r, { ...clone(EXAMPLE_POLICY), schema_version: "1.5", token_spend: tokenSpend(r) }, int(r, 0, 5));
   if (chance(r, 0.15)) {
     const base = clone(EXAMPLE_POLICY) as unknown as Record<string, any>;

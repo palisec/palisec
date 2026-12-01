@@ -42,9 +42,10 @@
         "1.4",
         "1.5",
         "1.6",
-        "1.7"
+        "1.7",
+        "1.8"
       ],
-      "description": "1.0; 1.1 adds asset_safety; 1.2 recovery_provider; 1.3 loss_limit; 1.4 proven_record; 1.5 token_spend; 1.6 treasury_guard."
+      "description": "1.0; 1.1 adds asset_safety; 1.2 recovery_provider; 1.3 loss_limit; 1.4 proven_record; 1.5 token_spend; 1.6 treasury_guard; 1.7 account_config and control_binding; 1.8 token_safety."
     },
     "policy_id": {
       "type": "string",
@@ -587,6 +588,71 @@
         "fingerprint": {
           "type": "string",
           "pattern": "^0x[0-9a-f]{64}$"
+        }
+      }
+    },
+    "token_safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "source",
+        "on_incomplete",
+        "on_watch",
+        "watch_review_above_usd_micros",
+        "max_report_age_seconds",
+        "fetch",
+        "exempt_tokens"
+      ],
+      "description": "Schema 1.8: a QHooks QProof safety report for every token the operation acquires or approves. Danger or not sellable is denied (PS_TOKEN_001); a missing, partial, stale or too old report is never clear (PS_TOKEN_002, deny or hold); a token on watch follows on_watch (PS_TOKEN_003). Approving a token the account already holds (to sell it) is not checked, so an agent can always exit.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "qproof"
+          ]
+        },
+        "on_incomplete": {
+          "enum": [
+            "deny",
+            "review"
+          ],
+          "description": "Required checks missing, stale, too old, no report or the source unavailable. Never allow."
+        },
+        "on_watch": {
+          "enum": [
+            "allow",
+            "review",
+            "deny"
+          ]
+        },
+        "watch_review_above_usd_micros": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$",
+          "description": "With on_watch review: hold only when the operation's exposure is at least this (\"0\": always)."
+        },
+        "max_report_age_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 604800
+        },
+        "fetch": {
+          "enum": [
+            "cached",
+            "paid"
+          ],
+          "description": "cached: QHooks' free saved report. paid: its paid report, paid from the agent's own account within its limits."
+        },
+        "exempt_tokens": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^0x[0-9a-fA-F]{40}$"
+          },
+          "description": "Tokens never checked, for example WETH or a stablecoin the agent trades against."
         }
       }
     }

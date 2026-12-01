@@ -4,7 +4,7 @@
 use crate::js::{int_in, is_address, is_policy_id, is_selector, is_uint, js_keys};
 use serde_json::{json, Map, Value};
 
-pub const SCHEMA_VERSIONS: [&str; 8] = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"];
+pub const SCHEMA_VERSIONS: [&str; 9] = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"];
 const MAX_ALLOWLIST: usize = 256;
 const MAX_SELECTORS: usize = 64;
 const MAX_LOSS_ADDRESSES: usize = 16;
@@ -76,7 +76,7 @@ pub fn validate(doc: &Value) -> Vec<(String, String)> {
     );
 
     if !matches!(doc.get("schema_version"), Some(Value::String(s)) if SCHEMA_VERSIONS.contains(&s.as_str())) {
-        v.err("$.schema_version", "must be \"1.0\", \"1.1\", \"1.2\", \"1.3\", \"1.4\", \"1.5\", \"1.6\" or \"1.7\"");
+        v.err("$.schema_version", "must be \"1.0\", \"1.1\", \"1.2\", \"1.3\", \"1.4\", \"1.5\", \"1.6\", \"1.7\" or \"1.8\"");
     }
     if !matches!(doc.get("policy_id"), Some(Value::String(s)) if is_policy_id(s)) {
         v.err("$.policy_id", "must be 3-64 chars of a-z, 0-9, _");
@@ -396,14 +396,44 @@ pub fn validate(doc: &Value) -> Vec<(String, String)> {
         }
     }
 
+    if doc.contains_key("token_safety") {
+        if !at_least(doc.get("schema_version"), "1.8") {
+            v.err("$.token_safety", "requires schema_version \"1.8\" or later");
+        }
+        if let Some(ts) = v.obj(doc, "token_safety", "$") {
+            let p = "$.token_safety";
+            v.fields(ts, p, &["enabled", "source", "on_incomplete", "on_watch", "watch_review_above_usd_micros", "max_report_age_seconds", "fetch", "exempt_tokens"]);
+            v.bool(ts, "enabled", p);
+            if ts.get("source") != Some(&Value::String("qproof".into())) {
+                v.err(format!("{p}.source"), "must be \"qproof\"");
+            }
+            if !matches!(ts.get("on_incomplete"), Some(Value::String(s)) if s == "deny" || s == "review") {
+                v.err(format!("{p}.on_incomplete"), "must be \"deny\" or \"review\"");
+            }
+            if !matches!(ts.get("on_watch"), Some(Value::String(s)) if s == "allow" || s == "review" || s == "deny") {
+                v.err(format!("{p}.on_watch"), "must be \"allow\", \"review\" or \"deny\"");
+            }
+            v.uint(ts, "watch_review_above_usd_micros", p);
+            v.int(ts, "max_report_age_seconds", p, 60, 604800);
+            if !matches!(ts.get("fetch"), Some(Value::String(s)) if s == "cached" || s == "paid") {
+                v.err(format!("{p}.fetch"), "must be \"cached\" or \"paid\"");
+            }
+            let ok = matches!(ts.get("exempt_tokens"), Some(Value::Array(a)) if a.len() <= 20 && a.iter().all(|x| matches!(x, Value::String(s) if is_address(s))));
+            if !ok {
+                v.err(format!("{p}.exempt_tokens"), "must be a list of at most 20 addresses");
+            }
+        }
+    }
+
     v.errors
 }
 
-/// The top-level document without the schema 1.7 sections, which are checked in their own blocks below.
+/// The top-level document without the schema 1.7 and 1.8 sections, which are checked in their own blocks below.
 fn without_schema_17_fields(doc: &Map<String, Value>) -> Map<String, Value> {
     let mut d = doc.clone();
-    d.remove("account_config");
-    d.remove("control_binding");
+    d.shift_remove("account_config");
+    d.shift_remove("control_binding");
+    d.shift_remove("token_safety");
     d
 }
 

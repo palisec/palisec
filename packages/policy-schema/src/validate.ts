@@ -56,10 +56,10 @@ export function validatePolicy(doc: unknown): ValidationError[] {
   fields(doc, $, [
     "schema_version", "policy_id", "version", "account", "status",
     "limits", "cooldowns", "contracts", "human_approval", "failure_mode", "asset_safety", "recovery_provider", "loss_limit", "proven_record", "token_spend", "treasury_guard",
-    "account_config", "control_binding",
+    "account_config", "control_binding", "token_safety",
   ]);
 
-  if (!(SCHEMA_VERSIONS as readonly unknown[]).includes(doc.schema_version)) err("$.schema_version", 'must be "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6" or "1.7"');
+  if (!(SCHEMA_VERSIONS as readonly unknown[]).includes(doc.schema_version)) err("$.schema_version", 'must be "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7" or "1.8"');
   if (typeof doc.policy_id !== "string" || !POLICY_ID.test(doc.policy_id))
     err("$.policy_id", "must be 3-64 chars of a-z, 0-9, _");
   int(doc, "version", $, 1, 2 ** 31 - 1);
@@ -278,6 +278,24 @@ export function validatePolicy(doc: unknown): ValidationError[] {
       for (const k of ["resolver", "token"]) if (typeof cb[k] !== "string" || !ADDRESS.test(cb[k] as string)) err(`${p}.${k}`, "must be an address");
       uint(cb, "token_id", p);
       if (typeof cb.fingerprint !== "string" || !/^0x[0-9a-f]{64}$/.test(cb.fingerprint)) err(`${p}.fingerprint`, "must be 32 bytes of lowercase hex");
+    }
+  }
+
+  if (doc.token_safety !== undefined) {
+    if (!atLeast(doc.schema_version, "1.8")) err("$.token_safety", 'requires schema_version "1.8" or later');
+    const ts = obj(doc, "token_safety", $);
+    if (ts) {
+      const p = "$.token_safety";
+      fields(ts, p, ["enabled", "source", "on_incomplete", "on_watch", "watch_review_above_usd_micros", "max_report_age_seconds", "fetch", "exempt_tokens"]);
+      bool(ts, "enabled", p);
+      if (ts.source !== "qproof") err(`${p}.source`, 'must be "qproof"');
+      if (ts.on_incomplete !== "deny" && ts.on_incomplete !== "review") err(`${p}.on_incomplete`, 'must be "deny" or "review"');
+      if (ts.on_watch !== "allow" && ts.on_watch !== "review" && ts.on_watch !== "deny") err(`${p}.on_watch`, 'must be "allow", "review" or "deny"');
+      uint(ts, "watch_review_above_usd_micros", p);
+      int(ts, "max_report_age_seconds", p, 60, 604800);
+      if (ts.fetch !== "cached" && ts.fetch !== "paid") err(`${p}.fetch`, 'must be "cached" or "paid"');
+      const ex = ts.exempt_tokens;
+      if (!Array.isArray(ex) || ex.length > 20 || ex.some((a) => typeof a !== "string" || !ADDRESS.test(a))) err(`${p}.exempt_tokens`, "must be a list of at most 20 addresses");
     }
   }
 

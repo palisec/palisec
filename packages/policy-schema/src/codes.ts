@@ -47,6 +47,10 @@ export const REASON_CODES = {
   PS_SAFE_001: "Change to the account's owners, threshold, modules, guard or fallback handler not allowed",
   PS_CONTROL_001: "Control of the account changed: the current controller must publish the policy again",
   PS_POLICY_003: "Address on an imported deny list",
+  // Token safety (schema 1.8): QHooks QProof reports.
+  PS_TOKEN_001: "Token rated danger or not sellable by its safety report",
+  PS_TOKEN_002: "No complete, current safety report for the token",
+  PS_TOKEN_003: "Token on watch in its safety report",
 } as const;
 
 export type ReasonCode = keyof typeof REASON_CODES;
@@ -90,4 +94,7 @@ export const RETRYABLE: Record<ReasonCode, boolean> = {
   PS_SAFE_001: false,
   PS_CONTROL_001: false,
   PS_POLICY_003: false,
+  PS_TOKEN_001: false,
+  PS_TOKEN_002: true,
+  PS_TOKEN_003: false,
 };

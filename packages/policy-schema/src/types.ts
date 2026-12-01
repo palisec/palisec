@@ -7,7 +7,7 @@ export type Hex = `0x${string}`;
 
 /** The version new policies are written in. 1.0 documents stay valid; 1.1 adds `asset_safety`. */
 export const SCHEMA_VERSION = "1.1" as const;
-export const SCHEMA_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"] as const;
+export const SCHEMA_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"] as const;
 export type SchemaVersion = (typeof SCHEMA_VERSIONS)[number];
 
 /** Native ETH in balance changes and declared intent (the common 0xEeee… convention), lowercase. */
@@ -161,6 +161,49 @@ export interface ControlBinding {
   token_id: UintString;
   /** bytes32, lowercase hex. */
   fingerprint: Hex;
+}
+
+/**
+ * Token safety (schema 1.8): an outside safety report for every token the agent would acquire or approve.
+ * The source is QHooks QProof. A token rated danger or not sellable is denied (PS_TOKEN_001); a missing,
+ * partial, stale or too old report is never clear (PS_TOKEN_002, deny or hold); a token on watch follows
+ * `on_watch` (PS_TOKEN_003). Selling or sending a token the account already holds is never blocked by it.
+ */
+export interface TokenSafety {
+  enabled: boolean;
+  source: "qproof";
+  /** Required checks missing, stale, too old, no report or the source unavailable: deny (default) or hold for a person. Never allow. */
+  on_incomplete: "deny" | "review";
+  /** A token on watch: allow, hold for a person, or deny. */
+  on_watch: "allow" | "review" | "deny";
+  /** With on_watch "review": hold only when the operation's exposure is at least this, USD micros ("0": always). */
+  watch_review_above_usd_micros: UintString;
+  /** A report checked longer ago than this counts as no report. */
+  max_report_age_seconds: number;
+  /** "cached": QHooks' free saved report. "paid": its paid report, paid from the agent's own account within its limits. */
+  fetch: "cached" | "paid";
+  /** Tokens never checked (for example WETH or a stablecoin the agent trades against). At most 20. */
+  exempt_tokens: Address[];
+}
+
+/** One token's QProof report as the server read it before evaluation (schema 1.8). */
+export interface TokenSafetyReport {
+  token: Address;
+  /** The account held a balance of the token at the read; approving a held token is how an agent exits it. */
+  held: boolean;
+  /** QProof verdict level; null: no report (not checked, refreshing or the source unavailable). */
+  level: "clear" | "watch" | "danger" | "incomplete" | "info" | null;
+  /** keyNumbers.sellable; null: not established. */
+  sellable: boolean | null;
+  /** verdict.counts.requiredMissing. */
+  required_missing: number;
+  stale: boolean;
+  /** Unix seconds of the report's check; null when there is no report. */
+  checked_at: number | null;
+  block: number | null;
+  /** The readable QProof report. */
+  report_url: string | null;
+  flags: string[];
 }
 
 /** The resolver's answer for a control binding, read by the server just before evaluation (schema 1.7). */
@@ -325,6 +368,8 @@ export interface Policy {
   account_config?: AccountConfig;
   /** Schema 1.7. Absent means off. */
   control_binding?: ControlBinding;
+  /** Schema 1.8. Absent means off. */
+  token_safety?: TokenSafety;
 }
 
 /** A proposed action from an agent. Typed intent, never free text. */
@@ -377,6 +422,8 @@ export interface Environment {
    * every address-shaped argument of the calldata are checked; a match is denied (PS_POLICY_003).
    */
   deny_feed?: string[];
+  /** Token safety: QProof reports for the tokens this operation acquires or approves; absent or null means none (fails closed when needed). */
+  token_safety?: { observed_at: number; reports: TokenSafetyReport[] } | null;
 }
 
 export type ReservationState = "reserved" | "pending_approval" | "released" | "finalized";

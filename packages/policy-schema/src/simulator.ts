@@ -260,6 +260,8 @@ export function evaluate(
 
   run("loss", "Loss limit (account value against the window's peak)", () => lossCheck(policy!, intent, env, selector, value));
 
+  run("token_safety", "Token safety (QProof reports for tokens acquired or approved)", () => tokenSafetyCheck(policy!, intent, env, selector, usd));
+
   run("human", "Human approval threshold", () => {
     const t = BigInt(policy!.human_approval.usd_threshold_micros);
     if (usd >= t) return { status: "review", code: "PS_HUMAN_001", detail: `${formatUsd(usd)} meets the ${formatUsd(t)} approval threshold.` };
@@ -784,6 +786,125 @@ function denyFeedCheck(intent: Intent, env: Environment): Outcome {
     if (m && set.has("0x" + m[1])) return { status: "fail", code: "PS_POLICY_003", detail: `The call names 0x${m[1]}, which is on an imported deny list.` };
   }
   return { status: "pass", detail: `No address in the call is on the imported deny lists (${set.size} entries).` };
+}
+
+// ---------------------------------------------------------------- token safety (schema 1.8)
+
+/** approve(address,uint256), increaseAllowance(address,uint256), EIP-2612 permit: the token is the target. */
+const TOKEN_APPROVALS = new Set(["0x095ea7b3", "0x39509351", "0xd505accf"]);
+/** Permit2 approve(address token, address spender, uint160, uint48) on the canonical Permit2 contract. */
+const PERMIT2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
+const PERMIT2_APPROVE = "0x87517c45";
+const TOKEN_LEVELS = new Set(["clear", "watch", "danger", "incomplete", "info"]);
+
+type SafetyReport = {
+  held: boolean;
+  level: string | null;
+  sellable: boolean | null;
+  required_missing: number;
+  stale: boolean;
+  checked_at: number | null;
+  block: number | null;
+  report_url: string | null;
+};
+
+function safetyReports(env: Environment): Map<string, SafetyReport> | null {
+  const raw = env.token_safety;
+  if (raw === undefined || raw === null) return null;
+  const o = recordOf(raw, "token_safety");
+  intOf(o.observed_at, "token_safety.observed_at");
+  const m = new Map<string, SafetyReport>();
+  for (const x of listOf(o.reports, "token_safety.reports")) {
+    const r = recordOf(x, "token_safety.reports");
+    const token = str(r.token, "token_safety.reports.token").toLowerCase();
+    const level = r.level === null ? null : str(r.level, "token_safety.reports.level");
+    if (level !== null && !TOKEN_LEVELS.has(level)) bad("token_safety.reports.level is not a QProof level");
+    const opt = (v: unknown, what: string) => (v === null ? null : intOf(v, what));
+    const url = r.report_url === null ? null : str(r.report_url, "token_safety.reports.report_url");
+    listOf(r.flags, "token_safety.reports.flags").forEach((f) => str(f, "token_safety.reports.flags"));
+    const report: SafetyReport = {
+      held: boolOf(r.held, "token_safety.reports.held"),
+      level,
+      sellable: r.sellable === null ? null : boolOf(r.sellable, "token_safety.reports.sellable"),
+      required_missing: intOf(r.required_missing, "token_safety.reports.required_missing"),
+      stale: boolOf(r.stale, "token_safety.reports.stale"),
+      checked_at: opt(r.checked_at, "token_safety.reports.checked_at"),
+      block: opt(r.block, "token_safety.reports.block"),
+      report_url: url,
+    };
+    if (!m.has(token)) m.set(token, report);
+  }
+  return m;
+}
+
+/**
+ * Token safety (schema 1.8): every token the operation acquires (simulated inflows, declared receipts) or
+ * approves (simulated approvals, approve / increaseAllowance / permit calls, Permit2 approve) needs a QProof
+ * report. Approving a token the account already holds is how it sells, so that alone is not checked.
+ */
+function tokenSafetyCheck(policy: Policy, intent: Intent, env: Environment, selector: string | null, usd: bigint): Outcome {
+  const rules = policy.token_safety;
+  if (!rules || !rules.enabled) return { status: "pass", detail: "Token safety is off for this policy." };
+  const exempt = new Set(rules.exempt_tokens.map((a) => a.toLowerCase()));
+  const tokens = new Map<string, "acquire" | "approve">();
+  const add = (t: string, kind: "acquire" | "approve") => {
+    const k = t.toLowerCase();
+    if (k === NATIVE_TOKEN || exempt.has(k)) return;
+    if (tokens.get(k) !== "acquire") tokens.set(k, kind);
+  };
+  const to = intent.to.toLowerCase();
+  if (selector && TOKEN_APPROVALS.has(selector)) add(to, "approve");
+  if (selector === PERMIT2_APPROVE && to === PERMIT2) {
+    const m = WORD_ADDRESS.exec(intent.data.toLowerCase().slice(10, 74));
+    if (m) add("0x" + m[1], "approve");
+  }
+  const raw = env.asset_simulation;
+  const simulated = raw !== undefined && raw !== null;
+  if (simulated) {
+    const sim = recordOf(raw, "asset_simulation");
+    for (const x of listOf(sim.approvals, "approvals")) add(str(recordOf(x, "approvals").token, "approvals.token"), "approve");
+    for (const t of amounts(sim.inflows, "inflows").keys()) add(t, "acquire");
+  }
+  if (intent.asset_intent !== undefined)
+    for (const t of amounts(recordOf(intent.asset_intent, "asset_intent").receive, "asset_intent.receive").keys()) add(t, "acquire");
+
+  const incomplete = (why: string): Outcome =>
+    rules.on_incomplete === "review"
+      ? { status: "review", code: "PS_TOKEN_002", detail: `${why} A missing, partial or old report is never clear; the policy holds this for a person.` }
+      : { status: "fail", code: "PS_TOKEN_002", detail: `${why} A missing, partial or old report is never clear, so the request fails closed.` };
+  if (selector && !simulated) return incomplete("No simulation of this call, so the tokens it acquires are unknown.");
+  if (tokens.size === 0) return { status: "pass", detail: "The operation acquires or approves no token that needs a safety report." };
+
+  const reports = safetyReports(env);
+  let review: Outcome | null = null;
+  const seen: string[] = [];
+  for (const [token, kind] of tokens) {
+    const r = reports?.get(token);
+    if (kind === "approve" && r?.held === true) {
+      seen.push(`${token} held (approval to exit)`);
+      continue;
+    }
+    if (!r || r.level === null) return incomplete(`No QProof report for ${token}.`);
+    const where = `QProof checked ${token} at ${r.checked_at ?? "an unknown time"} (block ${r.block ?? "unknown"})${r.report_url ? `, report ${r.report_url}` : ""}.`;
+    if (r.level === "danger") return { status: "fail", code: "PS_TOKEN_001", detail: `${token} is rated danger. ${where}` };
+    if (r.sellable === false) return { status: "fail", code: "PS_TOKEN_001", detail: `${token} cannot be sold in QProof's sell simulation. ${where}` };
+    if (r.stale) return incomplete(`The QProof report for ${token} is stale. ${where}`);
+    if (r.checked_at === null) return incomplete(`The QProof report for ${token} has no check time.`);
+    const age = env.now - r.checked_at;
+    if (age > rules.max_report_age_seconds) return incomplete(`The QProof report for ${token} is ${age}s old; maximum is ${rules.max_report_age_seconds}s. ${where}`);
+    if (r.level === "incomplete" && r.required_missing > 0) return incomplete(`The QProof report for ${token} is missing ${r.required_missing} required check(s). ${where}`);
+    if (r.level === "watch" || r.level === "incomplete") {
+      if (rules.on_watch === "deny") return { status: "fail", code: "PS_TOKEN_003", detail: `${token} is on watch and the policy denies watched tokens. ${where}` };
+      if (rules.on_watch === "review") {
+        const t = BigInt(rules.watch_review_above_usd_micros);
+        if (usd >= t && !review) review = { status: "review", code: "PS_TOKEN_003", detail: `${token} is on watch and ${formatUsd(usd)} meets the ${formatUsd(t)} line for a person to sign. ${where}` };
+      }
+      seen.push(`${token} watch`);
+      continue;
+    }
+    seen.push(`${token} ${r.level}`);
+  }
+  return review ?? { status: "pass", detail: `QProof reports: ${seen.join(", ")}.` };
 }
 
 // ---------------------------------------------------------------- token spend (schema 1.5)
