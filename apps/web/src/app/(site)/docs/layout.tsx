@@ -18,6 +18,7 @@ const DOCS_NAV = [
       { href: "/docs/loss-limits", label: "Loss limits" },
       { href: "/docs/treasury-guard", label: "Treasury guard" },
       { href: "/docs/control-epochs", label: "Control epochs" },
+      { href: "/docs/token-safety", label: "Token safety" },
       { href: "/docs/tool-attacks", label: "Tool attack suite" },
       { href: "/docs/mandates", label: "Holder mandates" },
       { href: "/docs/errors", label: "Reason codes and operations" },

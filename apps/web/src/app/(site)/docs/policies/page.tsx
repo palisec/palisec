@@ -278,6 +278,14 @@ export default function PoliciesPage() {
         Imported deny lists add <code>PS_POLICY_003</code>. Details: <Link href="/docs/control-epochs">Control epochs</Link>.
       </p>
 
+      <h2 id="token-safety">Token safety (schema 1.8)</h2>
+      <p>
+        An optional <code>token_safety</code> section needs a QHooks QProof report for every token an operation brings into the account
+        or grants an allowance on: danger or not sellable is denied (<code>PS_TOKEN_001</code>), a missing, partial, stale or old report is
+        never clear (<code>PS_TOKEN_002</code>, deny or hold), and a watched token follows <code>on_watch</code> (<code>PS_TOKEN_003</code>).
+        Selling a token the account holds is never blocked. Details: <Link href="/docs/token-safety">Token safety</Link>.
+      </p>
+
       <h2 id="loosening-delay">Loosening delay</h2>
       <p>
         A change that makes the rules weaker waits before it takes effect; a change that makes them stronger applies at once.
