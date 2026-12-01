@@ -485,6 +485,30 @@ export function evalCase(seed: number): EvalCase {
           p.contracts.allowlist[p.contracts.allowlist.length - 1].selectors = ["0xa9059cbb"];
         }
       }
+      if (chance(r, 0.12)) {
+        // Making an account fully bound: the account swaps an owner for a timelock; one fact at a time may be off.
+        const [keyA, keyB, lock] = ["0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"];
+        const word = (a: string) => a.slice(2).padStart(64, "0");
+        const newOwner = chance(r, 0.9) ? lock : keyB;
+        intent.to = ACCOUNT;
+        intent.value_wei = "0";
+        intent.data = `0xe318b52b${word("0x01")}${word(keyA)}${word(newOwner)}`;
+        const off = int(r, 0, 9);
+        env.owner_swap = off === 0 && chance(r, 0.5) ? null : {
+          observed_at: now - (off === 1 ? 61 : int(r, 0, 60)),
+          old_owner: keyA,
+          old_owner_role: off === 2 ? pick(r, ["palisec", "contract"]) : "key",
+          new_owner: newOwner,
+          new_owner_has_code: off !== 3,
+          code_known: off !== 4,
+          min_delay_seconds: off === 5 ? int(r, 0, 1000) : 40 * 86400,
+          admins: off === 6 ? pick(r, [[keyB], null]) : [],
+          proposers: off === 7 ? pick(r, [[keyB], [keyA, keyB], []]) : [keyA],
+          cancellers: off === 8 ? [keyB] : [keyA],
+          executor_open: off !== 9,
+        };
+        if (p.treasury_guard && chance(r, 0.7)) Object.assign(p.treasury_guard, { enabled: true, locked_until: now + int(r, 1000, 30 * 86400) });
+      }
     }
   }
   const calldataKey = fingerprint(`${(intent.to as string).toLowerCase()}|${(intent.data as string).toLowerCase()}`);

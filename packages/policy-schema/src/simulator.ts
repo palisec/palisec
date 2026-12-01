@@ -159,11 +159,19 @@ export function evaluate(
 
   run("deny_feed", "Imported deny lists", () => denyFeedCheck(intent, env));
 
-  run("account_config", "Changes to the account's own configuration", () => accountConfigCheck(policy!, intent, selector));
+  // Making an account fully bound: a swapOwner to a timelock that passes every check is the one owner change allowed
+  // without account_config; it binds the account further, so the allowlist and selector checks do not apply to it.
+  let boundSwap = false;
+  run("account_config", "Changes to the account's own configuration", () => {
+    const r = accountConfigCheck(policy!, intent, env, selector);
+    boundSwap = r.boundSwap === true;
+    return r;
+  });
 
   const entry = policy?.contracts.allowlist.find((e) => e.address.toLowerCase() === intent.to.toLowerCase());
 
   run("target", "Target contract allowlist", () => {
+    if (boundSwap) return { status: "pass", detail: "The account's own owner swap to a checked timelock; no allowlist entry is needed." };
     if (!entry) return { status: "fail", code: "PS_TARGET_001", detail: "Target is not on the allowlist; default is deny." };
     if (entry.require_verified_code && env.verified_code[intent.to.toLowerCase()] !== true)
       return { status: "fail", code: "PS_TARGET_001", detail: "Target requires verified code, and verification is missing or failed." };
@@ -172,6 +180,7 @@ export function evaluate(
 
   run("method", "Function selector", () => {
     if (!selector) return { status: "pass", detail: "Native transfer (no calldata)." };
+    if (boundSwap) return { status: "pass", detail: "swapOwner to a checked timelock." };
     // setApprovalForAll(operator, true) lets the operator move every token of the collection: an unlimited
     // approval, denied even when the contract and the selector are allowlisted. Revoking (false) stays allowed.
     if (selector === SET_APPROVAL_FOR_ALL && /[1-9a-f]/.test(intent.data.slice(74, 138).toLowerCase()))
@@ -743,11 +752,69 @@ export const SAFE_CONFIG_SELECTORS: Record<string, { name: string; kinds: Accoun
   "0xf08a0323": { name: "setFallbackHandler", kinds: ["fallback_handler"] },
 };
 
-function accountConfigCheck(policy: Policy, intent: Intent, selector: string | null): Outcome {
+export const SWAP_OWNER_SELECTOR = "0xe318b52b";
+export const OWNER_SWAP_MAX_AGE = 60;
+
+/** The address in 32-byte argument `i` of the calldata, lowercase, or null when it is not an address. */
+function addressArg(data: string, i: number): string | null {
+  const w = data.toLowerCase().slice(10 + 64 * i, 74 + 64 * i);
+  return /^0{24}[0-9a-f]{40}$/.test(w) ? `0x${w.slice(24)}` : null;
+}
+
+const onlyThis = (list: string[], one: string) => list.length > 0 && list.every((a) => a === one);
+
+/**
+ * Making an account fully bound: swapOwner(prevOwner, oldOwner, newOwner) that replaces a key owner with a timelock
+ * only that key can propose through, that nobody can reconfigure, and whose delay outlasts the treasury lock. Every
+ * fact is read from the chain; an unreadable or stale read fails closed.
+ */
+function ownerSwapCheck(policy: Policy, intent: Intent, env: Environment): Outcome & { boundSwap?: boolean } {
+  const raw = env.owner_swap;
+  if (raw === null || raw === undefined)
+    return { status: "fail", code: "PS_STATE_001", detail: "The new owner could not be read from the chain, so the request fails closed." };
+  const o = recordOf(raw, "owner_swap");
+  const age = env.now - intOf(o.observed_at, "owner_swap.observed_at");
+  if (age > OWNER_SWAP_MAX_AGE) return { status: "fail", code: "PS_STATE_001", detail: `The owner swap read is ${age}s old; maximum is ${OWNER_SWAP_MAX_AGE}s.` };
+  const addrs = (v: unknown, what: string) => listOf(v, what).map((a, i) => str(a, `${what}[${i}]`).toLowerCase());
+  const oldOwner = str(o.old_owner, "owner_swap.old_owner").toLowerCase();
+  const newOwner = str(o.new_owner, "owner_swap.new_owner").toLowerCase();
+  const role = str(o.old_owner_role, "owner_swap.old_owner_role");
+  const hasCode = boolOf(o.new_owner_has_code, "owner_swap.new_owner_has_code");
+  const known = boolOf(o.code_known, "owner_swap.code_known");
+  const delay = intOf(o.min_delay_seconds, "owner_swap.min_delay_seconds");
+  const admins = o.admins === null ? null : addrs(o.admins, "owner_swap.admins");
+  const proposers = addrs(o.proposers, "owner_swap.proposers");
+  const cancellers = addrs(o.cancellers, "owner_swap.cancellers");
+  const open = boolOf(o.executor_open, "owner_swap.executor_open");
+  if (addressArg(intent.data, 1) !== oldOwner || addressArg(intent.data, 2) !== newOwner)
+    return { status: "fail", code: "PS_STATE_001", detail: "The chain read is for a different owner swap than this call, so the request fails closed." };
+  if (role !== "key")
+    return { status: "fail", code: "PS_SAFE_001", detail: `swapOwner would replace ${role === "palisec" ? "Palisec's co-signer" : "a contract owner"}; only a key owner can be replaced by a timelock.` };
+  if (!hasCode) return { status: "fail", code: "PS_SAFE_001", detail: `swapOwner would make ${newOwner} an owner, which is a key, not a timelock.` };
+  if (!known)
+    return { status: "fail", code: "PS_SAFE_002", detail: `${newOwner} is not the known TimelockController (OpenZeppelin 4.9.6, deployed directly), so what it allows cannot be checked.` };
+  const lock = policy.treasury_guard?.enabled === true ? policy.treasury_guard.locked_until : 0;
+  const remaining = Math.max(0, lock - env.now);
+  if (delay < remaining)
+    return { status: "fail", code: "PS_SAFE_003", detail: `The timelock's minimum delay is ${delay}s, shorter than the ${remaining}s left on the treasury guard's lock.` };
+  if (admins === null) return { status: "fail", code: "PS_SAFE_004", detail: "It cannot be shown that nobody but the timelock itself holds its admin role." };
+  if (admins.length) return { status: "fail", code: "PS_SAFE_004", detail: `${admins.join(", ")} holds the timelock's admin role and could grant roles at any time.` };
+  if (!onlyThis(proposers, oldOwner) || !onlyThis(cancellers, oldOwner))
+    return { status: "fail", code: "PS_SAFE_005", detail: `Only the owner being replaced (${oldOwner}) may propose and cancel; the timelock has proposers ${proposers.join(", ") || "none"} and cancellers ${cancellers.join(", ") || "none"}.` };
+  if (!open) return { status: "fail", code: "PS_SAFE_005", detail: "The timelock's executor role is not open to anyone." };
+  return {
+    status: "pass",
+    boundSwap: true,
+    detail: `swapOwner replaces the key ${oldOwner} with timelock ${newOwner}: a ${delay}s minimum delay (${remaining}s left on the lock), no admin, ${oldOwner} the only proposer and canceller, anyone may execute. It binds the account further.`,
+  };
+}
+
+function accountConfigCheck(policy: Policy, intent: Intent, env: Environment, selector: string | null): Outcome & { boundSwap?: boolean } {
   const hit = selector !== null && intent.to.toLowerCase() === intent.from.toLowerCase() ? SAFE_CONFIG_SELECTORS[selector] : undefined;
   if (!hit) return { status: "pass", detail: "Not a change to the account's own configuration." };
   const allowed = policy.account_config?.allow ?? [];
   const missing = hit.kinds.filter((k) => !allowed.includes(k));
+  if (missing.length && selector === SWAP_OWNER_SELECTOR && env.owner_swap !== undefined) return ownerSwapCheck(policy, intent, env);
   if (missing.length)
     return { status: "fail", code: "PS_SAFE_001", detail: `${hit.name} changes the account's ${missing.join(" and ").replace("_", " ")}; the policy does not allow it.` };
   return { status: "pass", detail: `${hit.name} is a configuration change the policy allows (${hit.kinds.join(", ")}).` };

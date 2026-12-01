@@ -19,6 +19,7 @@ import { STOP_CASES, STOP_STATE } from "../../policy-schema/test/account-stop-ca
 import { TREASURY_CASES } from "../../policy-schema/test/treasury-cases";
 import { CONTROL_CASES, CONTROL_STATE } from "../../policy-schema/test/control-cases";
 import { TOKEN_SAFETY_CASES, TOKEN_SAFETY_STATE } from "../../policy-schema/test/token-safety-cases";
+import { OWNER_SWAP_CASES, OWNER_SWAP_STATE } from "../../policy-schema/test/owner-swap-cases";
 // @ts-expect-error plain ESM helper without types
 import { sourceHash } from "../../../services/policy-engine/source-hash.mjs";
 
@@ -115,7 +116,7 @@ describe("policy engine", () => {
     // The generator must reach every outcome, or the comparison proves little.
     expect(decisions.ALLOW).toBeGreaterThan(FUZZ / 100);
     expect(decisions.REQUIRES_HUMAN_SIGNATURE).toBeGreaterThan(FUZZ / 100);
-    for (const code of ["PS_POLICY_001", "PS_POLICY_002", "PS_TARGET_001", "PS_METHOD_001", "PS_BUDGET_001", "PS_RATE_001", "PS_LOOP_001", "PS_REPLAY_001", "PS_FEE_001", "PS_HUMAN_001", "PS_PAUSED_001", "PS_STATE_001", "PS_REQUEST_001", "PS_SIM_001", "PS_TOKEN_001", "PS_TOKEN_002", "PS_TOKEN_003", "PS_ASSET_001", "PS_ASSET_002", "PS_ASSET_003", "PS_APPROVAL_001", "PS_RECOVERY_001", "PS_RECOVERY_002", "PS_RECOVERY_003", "PS_LOSS_001", "PS_LOSS_002", "PS_LOSS_003", "PS_PRICE_001", "PS_SIM_002"])
+    for (const code of ["PS_POLICY_001", "PS_POLICY_002", "PS_TARGET_001", "PS_METHOD_001", "PS_BUDGET_001", "PS_RATE_001", "PS_LOOP_001", "PS_REPLAY_001", "PS_FEE_001", "PS_HUMAN_001", "PS_PAUSED_001", "PS_STATE_001", "PS_REQUEST_001", "PS_SIM_001", "PS_TOKEN_001", "PS_TOKEN_002", "PS_TOKEN_003", "PS_ASSET_001", "PS_ASSET_002", "PS_ASSET_003", "PS_APPROVAL_001", "PS_RECOVERY_001", "PS_RECOVERY_002", "PS_RECOVERY_003", "PS_LOSS_001", "PS_LOSS_002", "PS_LOSS_003", "PS_PRICE_001", "PS_SIM_002", "PS_SAFE_001", "PS_SAFE_002", "PS_SAFE_003", "PS_SAFE_004", "PS_SAFE_005"])
       expect(codes.has(code), code).toBe(true);
   }, 600_000);
 
@@ -209,6 +210,15 @@ describe("token safety cases (schema 1.8): both engines agree", () => {
       expect([ref.decision, ref.reason_code]).toEqual([c.decision, c.code]);
       expect(sameJson(evaluateRust(c.policy, c.intent, TOKEN_SAFETY_STATE, c.env), ref)).toBeNull();
       expect(sameJson(validateRust(c.policy), validatePolicy(c.policy))).toBeNull();
+    });
+});
+
+describe("owner swap to a timelock (making an account fully bound): both engines agree", () => {
+  for (const c of OWNER_SWAP_CASES)
+    it(c.name, () => {
+      const ref = evaluate(c.policy, c.intent, OWNER_SWAP_STATE, c.env);
+      expect([ref.decision, ref.reason_code]).toEqual([c.decision, c.code]);
+      expect(sameJson(evaluateRust(c.policy, c.intent, OWNER_SWAP_STATE, c.env), ref)).toBeNull();
     });
 });
 

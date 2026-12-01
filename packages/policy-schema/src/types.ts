@@ -424,6 +424,36 @@ export interface Environment {
   deny_feed?: string[];
   /** Token safety: QProof reports for the tokens this operation acquires or approves; absent or null means none (fails closed when needed). */
   token_safety?: { observed_at: number; reports: TokenSafetyReport[] } | null;
+  /**
+   * Making an account fully bound: the chain read for a swapOwner call from the account to itself that replaces an
+   * owner with a timelock. Absent: no read (the change is PS_SAFE_001 like any other owner change). Null: the chain
+   * could not be read (fails closed).
+   */
+  owner_swap?: OwnerSwapRead | null;
+}
+
+/**
+ * What the chain shows about an owner swap to a timelock. Roles are read from the timelock's own deployment
+ * (constructor arguments) and confirmed with current reads; admins is null when a role change could have run since.
+ */
+export interface OwnerSwapRead {
+  observed_at: number;
+  /** the owner being replaced, lowercase, and what it is: a key, Palisec's co-signer or a contract. */
+  old_owner: string;
+  old_owner_role: "key" | "palisec" | "contract";
+  /** the new owner, lowercase, and whether it has code. */
+  new_owner: string;
+  new_owner_has_code: boolean;
+  /** runtime code and deployment match the known TimelockController (OpenZeppelin 4.9.6). */
+  code_known: boolean;
+  /** the timelock's minimum delay now, in seconds. */
+  min_delay_seconds: number;
+  /** holders of the admin role other than the timelock itself, lowercase; null when it cannot be shown. */
+  admins: string[] | null;
+  proposers: string[];
+  cancellers: string[];
+  /** anyone may execute (the zero address holds the executor role). */
+  executor_open: boolean;
 }
 
 export type ReservationState = "reserved" | "pending_approval" | "released" | "finalized";

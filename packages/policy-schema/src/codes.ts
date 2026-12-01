@@ -51,6 +51,11 @@ export const REASON_CODES = {
   PS_TOKEN_001: "Token rated danger or not sellable by its safety report",
   PS_TOKEN_002: "No complete, current safety report for the token",
   PS_TOKEN_003: "Token on watch in its safety report",
+  // Making an account fully bound: an owner swap to a timelock that fails a check.
+  PS_SAFE_002: "The new owner is not the known TimelockController",
+  PS_SAFE_003: "The timelock's minimum delay is shorter than the time left on the lock",
+  PS_SAFE_004: "Someone other than the timelock itself holds its admin role",
+  PS_SAFE_005: "The timelock's proposer, canceller or executor roles are not as required",
 } as const;
 
 export type ReasonCode = keyof typeof REASON_CODES;
@@ -97,4 +102,8 @@ export const RETRYABLE: Record<ReasonCode, boolean> = {
   PS_TOKEN_001: false,
   PS_TOKEN_002: true,
   PS_TOKEN_003: false,
+  PS_SAFE_002: false,
+  PS_SAFE_003: false,
+  PS_SAFE_004: false,
+  PS_SAFE_005: false,
 };

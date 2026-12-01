@@ -134,6 +134,87 @@ fn check(id: &str, label: &str, status: &str, detail: &str, enforcement: &str) -
     json!({ "id": id, "label": label, "status": status, "detail": detail, "enforcement": enforcement })
 }
 
+const SWAP_OWNER: &str = "0xe318b52b";
+
+/// The address in 32-byte argument `i` of the calldata, lowercase, or None when it is not an address.
+fn address_arg(data: &str, i: usize) -> Option<String> {
+    let d = data.to_ascii_lowercase();
+    let w = d.get(10 + 64 * i..74 + 64 * i)?;
+    let hexd = |c: u8| c.is_ascii_digit() || (b'a'..=b'f').contains(&c);
+    if w.starts_with("000000000000000000000000") && w.bytes().all(hexd) {
+        Some(format!("0x{}", &w[24..]))
+    } else {
+        None
+    }
+}
+
+/// Making an account fully bound (mirror of the reference ownerSwapCheck): swapOwner that replaces a key owner with
+/// a checked timelock. Returns the outcome and whether the swap passed.
+fn owner_swap_check(p: &Value, data: &str, env: &Value, now: i64) -> Res<(Outcome, bool)> {
+    use crate::asset::{bool_of, int_of, list_of, record_of, str_of};
+    let raw = match env.get("owner_swap") {
+        None | Some(Value::Null) => return Ok((Fail("PS_STATE_001", "The new owner could not be read from the chain, so the request fails closed.".into()), false)),
+        v => record_of(v, "owner_swap")?,
+    };
+    const MAX: i64 = 60;
+    let age = now - int_of(raw.get("observed_at"), "owner_swap.observed_at")?;
+    if age > MAX {
+        return Ok((Fail("PS_STATE_001", format!("The owner swap read is {age}s old; maximum is {MAX}s.")), false));
+    }
+    let addrs = |k: &str| -> Res<Vec<String>> {
+        let what = format!("owner_swap.{k}");
+        list_of(raw.get(k), &what)?.iter().enumerate().map(|(i, a)| str_of(Some(a), &format!("{what}[{i}]")).map(lower)).collect()
+    };
+    let old_owner = lower(str_of(raw.get("old_owner"), "owner_swap.old_owner")?);
+    let new_owner = lower(str_of(raw.get("new_owner"), "owner_swap.new_owner")?);
+    let role = str_of(raw.get("old_owner_role"), "owner_swap.old_owner_role")?.to_owned();
+    let has_code = bool_of(raw.get("new_owner_has_code"), "owner_swap.new_owner_has_code")?;
+    let known = bool_of(raw.get("code_known"), "owner_swap.code_known")?;
+    let delay = int_of(raw.get("min_delay_seconds"), "owner_swap.min_delay_seconds")?;
+    let admins = if raw.get("admins") == Some(&Value::Null) { None } else { Some(addrs("admins")?) };
+    let proposers = addrs("proposers")?;
+    let cancellers = addrs("cancellers")?;
+    let open = bool_of(raw.get("executor_open"), "owner_swap.executor_open")?;
+    if address_arg(data, 1).as_deref() != Some(old_owner.as_str()) || address_arg(data, 2).as_deref() != Some(new_owner.as_str()) {
+        return Ok((Fail("PS_STATE_001", "The chain read is for a different owner swap than this call, so the request fails closed.".into()), false));
+    }
+    if role != "key" {
+        let who = if role == "palisec" { "Palisec's co-signer" } else { "a contract owner" };
+        return Ok((Fail("PS_SAFE_001", format!("swapOwner would replace {who}; only a key owner can be replaced by a timelock.")), false));
+    }
+    if !has_code {
+        return Ok((Fail("PS_SAFE_001", format!("swapOwner would make {new_owner} an owner, which is a key, not a timelock.")), false));
+    }
+    if !known {
+        return Ok((Fail("PS_SAFE_002", format!("{new_owner} is not the known TimelockController (OpenZeppelin 4.9.6, deployed directly), so what it allows cannot be checked.")), false));
+    }
+    let tg = p.get("treasury_guard");
+    let lock = if tg.and_then(|t| t.get("enabled")) == Some(&Value::Bool(true)) {
+        tg.and_then(|t| t.get("locked_until")).and_then(int).ok_or("policy.treasury_guard.locked_until must be an integer")?
+    } else {
+        0
+    };
+    let remaining = (lock - now).max(0);
+    if delay < remaining {
+        return Ok((Fail("PS_SAFE_003", format!("The timelock's minimum delay is {delay}s, shorter than the {remaining}s left on the treasury guard's lock.")), false));
+    }
+    let Some(admins) = admins else {
+        return Ok((Fail("PS_SAFE_004", "It cannot be shown that nobody but the timelock itself holds its admin role.".into()), false));
+    };
+    if !admins.is_empty() {
+        return Ok((Fail("PS_SAFE_004", format!("{} holds the timelock's admin role and could grant roles at any time.", admins.join(", "))), false));
+    }
+    let only = |l: &Vec<String>| !l.is_empty() && l.iter().all(|a| *a == old_owner);
+    if !only(&proposers) || !only(&cancellers) {
+        let list = |l: &Vec<String>| if l.is_empty() { "none".to_owned() } else { l.join(", ") };
+        return Ok((Fail("PS_SAFE_005", format!("Only the owner being replaced ({old_owner}) may propose and cancel; the timelock has proposers {} and cancellers {}.", list(&proposers), list(&cancellers))), false));
+    }
+    if !open {
+        return Ok((Fail("PS_SAFE_005", "The timelock's executor role is not open to anyone.".into()), false));
+    }
+    Ok((Pass(format!("swapOwner replaces the key {old_owner} with timelock {new_owner}: a {delay}s minimum delay ({remaining}s left on the lock), no admin, {old_owner} the only proposer and canceller, anyone may execute. It binds the account further.")), true))
+}
+
 pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> Res<Value> {
     // Typed inputs. The server builds these; anything malformed is an engine error (fails closed).
     let request_id = s(intent, "request_id")?;
@@ -364,6 +445,9 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
         Ok(Pass(format!("No address in the call is on the imported deny lists ({} entries).", set.len())))
     })?;
 
+    // Making an account fully bound: a swapOwner to a timelock that passes every check is the one owner change allowed
+    // without account_config; it binds the account further, so the allowlist and selector checks do not apply to it.
+    let mut bound_swap = false;
     r.run("account_config", "Changes to the account's own configuration", || {
         let hit = match &selector {
             Some(sel) if to_lower == lower(from) => safe_config(sel),
@@ -377,6 +461,11 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
             _ => Vec::new(),
         };
         let missing: Vec<&str> = kinds.iter().copied().filter(|k| !allowed.contains(k)).collect();
+        if !missing.is_empty() && selector.as_deref() == Some(SWAP_OWNER) && env.get("owner_swap").is_some() {
+            let (out, ok) = owner_swap_check(p, data, env, now)?;
+            bound_swap = ok;
+            return Ok(out);
+        }
         if !missing.is_empty() {
             return Ok(Fail("PS_SAFE_001", format!("{name} changes the account's {}; the policy does not allow it.", missing.join(" and ").replacen('_', " ", 1))));
         }
@@ -387,6 +476,9 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     let require_code = entry.and_then(|e| e.get("require_verified_code")).and_then(Value::as_bool).unwrap_or(false);
 
     r.run("target", "Target contract allowlist", || {
+        if bound_swap {
+            return Ok(Pass("The account's own owner swap to a checked timelock; no allowlist entry is needed.".into()));
+        }
         if entry.is_none() {
             return Ok(Fail("PS_TARGET_001", "Target is not on the allowlist; default is deny.".into()));
         }
@@ -400,6 +492,9 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
         let Some(sel) = &selector else {
             return Ok(Pass("Native transfer (no calldata).".into()));
         };
+        if bound_swap {
+            return Ok(Pass("swapOwner to a checked timelock.".into()));
+        }
         // setApprovalForAll(operator, true): an unlimited approval, denied even when allowlisted. Revoking stays allowed.
         if sel == "0xa22cb465" {
             let d = intent["data"].as_str().unwrap_or("").to_ascii_lowercase();
