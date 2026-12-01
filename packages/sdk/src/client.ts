@@ -321,6 +321,30 @@ export class PalisecClient {
     return { operation: op, hash };
   }
 
+  /* ───────── x402 payments through Tender ───────── */
+
+  /**
+   * Asks PALISEC to decide one x402 payment: the Permit2 witness transfer the account is about to sign and the 402
+   * requirements it answers. On ALLOW the result carries PALISEC's signature over the account's SafeMessage for that
+   * exact Permit2 digest. `payX402` from "@palisec/sdk/x402" builds the request and does the rest.
+   */
+  async requestPayment(body: PaymentRequestBody): Promise<PaymentDecision> {
+    const r = await this.request<RawOperation & { x402: RawPaymentSignature }>("POST", "/payments/x402", { body: { ...body, chain_id: this.chainId }, idempotencyKey: body.request_id, retry: true });
+    return { operation: toOperation(r), signature: toPaymentSignature(r.x402) };
+  }
+
+  /** PALISEC's signature for a payment that was allowed, or that a person approved, while it is still valid. */
+  async paymentSignature(operationId: string): Promise<PaymentSignature> {
+    if (!/^[0-9a-f-]{36}$/i.test(operationId)) throw new PalisecConfigError("operationId must be an operation's id");
+    return toPaymentSignature(await this.request<RawPaymentSignature>("POST", `/payments/x402/${operationId}/signature`, { retry: true }));
+  }
+
+  /** Records the facilitator's settlement transaction for a co-signed payment (PALISEC checks it on chain). */
+  async recordPaymentSettlement(operationId: string, transactionHash: Hex): Promise<Operation> {
+    if (!/^[0-9a-f-]{36}$/i.test(operationId)) throw new PalisecConfigError("operationId must be an operation's id");
+    return toOperation(await this.request<RawOperation>("POST", `/payments/x402/${operationId}/settled`, { body: { transaction_hash: transactionHash }, retry: true }));
+  }
+
   /* ───────── PALISEC smart accounts: on-chain enforcement ───────── */
 
   /** Builds the one user operation PALISEC will co-sign for an allowed or approved operation. Nothing is sent. */
@@ -403,6 +427,45 @@ const toExecution = (r: RawExecution): Execution => ({
   transactionHash: r.transaction_hash,
   submittedAt: r.submitted_at ? new Date(r.submitted_at) : null,
   executedAt: r.executed_at ? new Date(r.executed_at) : null,
+});
+
+/** What the agent sends to have one x402 payment decided (see POST /v1/payments/x402). */
+export interface PaymentRequestBody {
+  request_id: string;
+  resource_url: string;
+  requirements: { scheme: "tender-swap"; network: string; amount: string; asset: Address; pay_to: Address };
+  permit: { token: Address; amount: string; nonce: string; deadline: number };
+  payment: { merchant: Address; amount_out: string; fee: string; resource: Hex };
+  spender: Address;
+  permit2: Address;
+  pay_with: Address;
+}
+
+/** PALISEC's side of a payment signature: the digests and, once allowed, its signature over the SafeMessage. */
+export interface PaymentSignature {
+  permit2Digest: Hex;
+  safeMessageHash: Hex;
+  palisecSigner: Address | null;
+  palisecSignature: Hex | null;
+}
+
+export interface PaymentDecision {
+  operation: Operation;
+  signature: PaymentSignature;
+}
+
+interface RawPaymentSignature {
+  permit2_digest: Hex;
+  safe_message_hash: Hex;
+  palisec_signer: Address | null;
+  palisec_signature: Hex | null;
+}
+
+const toPaymentSignature = (r: RawPaymentSignature): PaymentSignature => ({
+  permit2Digest: r.permit2_digest,
+  safeMessageHash: r.safe_message_hash,
+  palisecSigner: r.palisec_signer,
+  palisecSignature: r.palisec_signature,
 });
 
 /** Creates a client. Keep the API key server-side. */

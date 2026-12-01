@@ -40,3 +40,5 @@ sender = Web3Sender(w3, Account.from_key(os.environ["AGENT_KEY"]))
 - Log events never contain your API key, request bodies or calldata; `redact()` masks keys in any string.
 
 Palisec runs on Robinhood Chain mainnet (4663) and testnet (46630); a `ps_live_` key is mainnet, a `ps_test_` key testnet. Agents with a PALISEC smart account are enforced on chain (`execute_with_smart_account`); an agent that sends from a plain key is enforced only in its own process. Docs: https://palisec.tech/docs/sdk/python
+
+x402 payments: `palisec.x402.pay_x402(client, url, account=..., signer=..., sign_typed_data=...)` pays x402 APIs from a PALISEC smart account through Tender's tender-swap scheme; PALISEC co-signs the account's Permit2 signature only after the payment passes the policy. No extra packages. Docs: https://palisec.tech/docs/x402-payments

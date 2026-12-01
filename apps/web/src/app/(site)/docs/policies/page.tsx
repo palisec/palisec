@@ -286,6 +286,14 @@ export default function PoliciesPage() {
         Selling a token the account holds is never blocked. Details: <Link href="/docs/token-safety">Token safety</Link>.
       </p>
 
+      <h2 id="x402-payments">x402 payments (schema 1.9)</h2>
+      <p>
+        An optional <code>x402_payments</code> section lets the agent pay x402 APIs from the account through Tender: each payment is a Permit2
+        signature Palisec co-signs only for the listed tokens and merchants, within the fee, deadline and per-payment maximum, and within the
+        account&apos;s spending limits (<code>PS_PAY_001</code> to <code>PS_PAY_008</code>). Off by default; turning it on is a loosening. Details:{" "}
+        <Link href="/docs/x402-payments">x402 payments</Link>.
+      </p>
+
       <h2 id="loosening-delay">Loosening delay</h2>
       <p>
         A change that makes the rules weaker waits before it takes effect; a change that makes them stronger applies at once.

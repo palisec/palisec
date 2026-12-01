@@ -16,6 +16,7 @@ import { ZolvaPanel } from "./zolva-panel";
 import { LossLimitPanel } from "./loss-limit-panel";
 import { TreasuryPanel } from "./treasury-panel";
 import { QproofPanel } from "./qproof-panel";
+import { X402Panel } from "./x402-panel";
 
 interface AgentRow {
   id: string;
@@ -268,6 +269,7 @@ function AgentPanel({ id, policies, onChange }: { id: string; policies: PolicyRo
       <LossLimitPanel agentId={id} canReset={a.status !== "revoked" && can.own(org?.role)} />
       <TreasuryPanel account={a.account} chainId={a.chain_id} />
       <QproofPanel agentId={id} />
+      <X402Panel agentId={id} />
 
       {RecoveryPanel ? <RecoveryPanel agentId={id} canEdit={a.status !== "revoked" && can.manage(org?.role)} /> : null}
       <ZolvaPanel agentId={id} canEdit={a.status !== "revoked" && can.manage(org?.role)} />

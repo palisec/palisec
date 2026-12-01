@@ -160,11 +160,34 @@ export function CheckList({ checks }: { checks: CheckResult[] }) {
               </p>
               <p className="mt-0.5 text-[11.5px] leading-snug text-muted"><Codes text={c.detail} /></p>
               {c.id === "token_safety" ? <QproofReports reports={(c as { qproof?: QproofReport[] }).qproof} /> : null}
+              {c.id === "payment" ? <PaymentRecord pay={(c as { x402?: PaymentInfo }).x402} /> : null}
             </div>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+export type PaymentInfo = { token: string; amount: string; merchant: string; amount_out: string; fee: string; resource: string; resource_url?: string; nonce: string; deadline: number };
+
+/** USDG base units (6 decimals) as dollars. */
+export const usdgText = (units: string) => `$${(Number(units) / 1e6).toFixed(Number(units) < 10000 ? 4 : 2)}`;
+
+/** What an x402 payment paid for, as its decision recorded it: merchant, amounts, token, fee and the resource. */
+export function PaymentRecord({ pay }: { pay?: PaymentInfo }) {
+  if (!pay) return null;
+  return (
+    <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[11.5px]">
+      <dt className="text-dim">Merchant</dt>
+      <dd className="break-all font-mono text-soft">{pay.merchant}</dd>
+      <dt className="text-dim">Pays</dt>
+      <dd className="text-soft">{usdgText(pay.amount_out)} USDG, Tender fee {usdgText(pay.fee)}</dd>
+      <dt className="text-dim">At most</dt>
+      <dd className="break-all font-mono text-soft">{pay.amount} of {pay.token}</dd>
+      <dt className="text-dim">Resource</dt>
+      <dd className="break-all text-soft">{pay.resource_url ?? pay.resource}</dd>
+    </dl>
   );
 }
 

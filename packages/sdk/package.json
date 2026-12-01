@@ -1,6 +1,6 @@
 {
   "name": "@palisec/sdk",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "description": "TypeScript client for Palisec: ask before every agent transaction, send only on ALLOW. viem and ethers.",
   "license": "MIT",
   "homepage": "https://palisec.tech/docs/sdk/typescript",
@@ -32,6 +32,10 @@
     "./policy": {
       "types": "./dist/policy.d.ts",
       "import": "./dist/policy.js"
+    },
+    "./x402": {
+      "types": "./dist/x402.d.ts",
+      "import": "./dist/x402.js"
     }
   },
   "files": [

@@ -1,4 +1,4 @@
-export { createPalisec, PalisecClient, redact, type SendingWallet } from "./client";
+export { createPalisec, PalisecClient, redact, type PaymentDecision, type PaymentRequestBody, type PaymentSignature, type SendingWallet } from "./client";
 export { fromEthers, type EthersSigner } from "./ethers";
 export { verifyWebhook, WebhookVerificationError, type WebhookEvent } from "./webhooks";
 export { createPalisecTools, type PalisecTool } from "./tools";

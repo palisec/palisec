@@ -554,6 +554,43 @@ function QuickEdits({ doc, edit, active, lockBreaks, now }: { doc: Doc; edit: (f
         )}
       </div>
       <div className={section}>
+        <p className="label">x402 payments · Tender · schema 1.9</p>
+        <label className="flex items-start gap-2 text-[12px] text-soft">
+          <input
+            type="checkbox"
+            checked={doc.x402_payments?.enabled === true}
+            onChange={(e) =>
+              edit((d) => {
+                if (e.target.checked) {
+                  raiseSchema(d, "1.9");
+                  const hourly = BigInt(/^\d+$/.test(d.limits?.hourly_budget_usd_micros ?? "") ? d.limits.hourly_budget_usd_micros : "0");
+                  const allowance = hourly * 72n < 300_000_000n ? hourly * 72n : 300_000_000n;
+                  d.x402_payments = { enabled: true, rail: "tender", tokens: ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"], merchants: [], max_payment_usd_micros: "1000000", review_above_usd_micros: "500000", max_fee_usd_micros: "100000", max_deadline_seconds: 300, max_allowance_usd_micros: allowance.toString(), ...(d.x402_payments ?? {}) };
+                  d.x402_payments.enabled = true;
+                } else if (d.x402_payments) d.x402_payments.enabled = false;
+              })
+            }
+            className="mt-0.5 accent-[#9cf6ee]"
+          />
+          <span>The agent may pay x402 APIs from the account through Tender (tender-swap). Each payment is a Permit2 signature Palisec co-signs only after these rules and the spending limits pass; it counts in the hourly budget like any other spend. Off by default. Turning it on, or widening it, waits the loosening delay and is held to a treasury lock.</span>
+        </label>
+        {doc.x402_payments?.enabled === true && (
+          <>
+            {unitField("Largest payment, fee included (USD)", 6, doc.x402_payments.max_payment_usd_micros, (d, v) => (d.x402_payments.max_payment_usd_micros = v), "Above it the payment is denied (PS_PAY_007).")}
+            {unitField("A person signs payments at or above (USD)", 6, doc.x402_payments.review_above_usd_micros, (d, v) => (d.x402_payments.review_above_usd_micros = v), "0 sends every payment to a person.")}
+            {unitField("Largest Tender fee per payment (USD)", 6, doc.x402_payments.max_fee_usd_micros, (d, v) => (d.x402_payments.max_fee_usd_micros = v), "Tender's fee is in USDG (PS_PAY_005).")}
+            {intField("Longest a payment signature stays valid (seconds)", doc.x402_payments.max_deadline_seconds, (d, v) => (d.x402_payments.max_deadline_seconds = Math.min(Math.max(v, 30), 3600)), "Tender signs for at most 300 seconds (PS_PAY_006).")}
+            {unitField("Most left approved to Permit2 per token (USD)", 6, doc.x402_payments.max_allowance_usd_micros, (d, v) => (d.x402_payments.max_allowance_usd_micros = v), "The one approval payments need; never unlimited (PS_PAY_008). Renew it when it runs low.")}
+            <Field id={`${uid}-xp-tokens`} label="Tokens it pays with" hint="USDG pays with no Tender fee. At most 8.">
+              <input id={`${uid}-xp-tokens`} className={inputCls} defaultValue={doc.x402_payments.tokens.join(", ")} key={`t${doc.x402_payments.tokens.join()}`} spellCheck={false} placeholder="0x…" onBlur={(e) => edit((d) => (d.x402_payments.tokens = addressList(e.target.value).slice(0, 8)))} />
+            </Field>
+            <Field id={`${uid}-xp-merchants`} label="Merchants it may pay" hint="The API's payTo addresses. Empty: any merchant. At most 64.">
+              <input id={`${uid}-xp-merchants`} className={inputCls} defaultValue={doc.x402_payments.merchants.join(", ")} key={`m${doc.x402_payments.merchants.join()}`} spellCheck={false} placeholder="any merchant" onBlur={(e) => edit((d) => (d.x402_payments.merchants = addressList(e.target.value).slice(0, 64)))} />
+            </Field>
+          </>
+        )}
+      </div>
+      <div className={section}>
         <p className="label">Contracts and methods · default deny</p>
         {allow.length === 0 ? (
           <p className="text-[12px] text-muted">Nothing is allowed yet.</p>

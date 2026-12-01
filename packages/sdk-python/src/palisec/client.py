@@ -359,6 +359,28 @@ class Palisec:
         tx_hash = await _maybe_await(sender.send_transaction(tx))
         return SendResult(operation=op, hash=str(tx_hash))
 
+    # ───────── x402 payments through Tender ─────────
+
+    async def request_payment(self, body: dict) -> dict:
+        """Asks PALISEC to decide one x402 payment (see ``palisec.x402.pay_x402``, which builds ``body``). Returns
+        ``{"operation": Operation, "x402": dict}``; on ALLOW ``x402`` carries PALISEC's signature over the account's
+        SafeMessage for the payment's Permit2 digest. Safe to retry: the request ID is the idempotency key."""
+        raw = await self._request("POST", "/payments/x402", body={**body, "chain_id": self.chain_id}, idempotency_key=body["request_id"], retry=True)
+        return {"operation": Operation.from_api(raw), "x402": raw.get("x402") or {}}
+
+    async def payment_signature(self, operation_id: str) -> dict:
+        """PALISEC's signature for a payment that was allowed, or that a person approved, while it is still valid."""
+        if not _OP_ID.match(operation_id or ""):
+            raise PalisecConfigError("operation_id must be an operation's id")
+        return await self._request("POST", f"/payments/x402/{operation_id}/signature", retry=True)
+
+    async def record_payment_settlement(self, operation_id: str, transaction_hash: str) -> Operation:
+        """Records the facilitator's settlement transaction for a co-signed payment (PALISEC checks it on chain)."""
+        if not _OP_ID.match(operation_id or ""):
+            raise PalisecConfigError("operation_id must be an operation's id")
+        raw = await self._request("POST", f"/payments/x402/{operation_id}/settled", body={"transaction_hash": transaction_hash}, retry=True)
+        return Operation.from_api(raw)
+
     # ───────── PALISEC smart accounts: on-chain enforcement ─────────
 
     async def prepare_execution(self, operation_id: str) -> dict:

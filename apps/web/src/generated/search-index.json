@@ -623,6 +623,12 @@
  },
  {
   "kind": "heading",
+  "title": "x402 payments (schema 1.9)",
+  "href": "/docs/policies#x402-payments",
+  "parent": "Policy schema"
+ },
+ {
+  "kind": "heading",
   "title": "Loosening delay",
   "href": "/docs/policies#loosening-delay",
   "parent": "Policy schema"
@@ -992,6 +998,47 @@
  },
  {
   "kind": "doc",
+  "title": "x402 payments",
+  "href": "/docs/x402-payments"
+ },
+ {
+  "kind": "heading",
+  "title": "How a payment is checked",
+  "href": "/docs/x402-payments#how",
+  "parent": "x402 payments"
+ },
+ {
+  "kind": "heading",
+  "title": "The rule",
+  "href": "/docs/x402-payments#rule",
+  "parent": "x402 payments"
+ },
+ {
+  "kind": "heading",
+  "title": "The Permit2 approval",
+  "href": "/docs/x402-payments#approval",
+  "parent": "x402 payments"
+ },
+ {
+  "kind": "heading",
+  "title": "From the SDKs",
+  "href": "/docs/x402-payments#sdk",
+  "parent": "x402 payments"
+ },
+ {
+  "kind": "heading",
+  "title": "What each decision records",
+  "href": "/docs/x402-payments#record",
+  "parent": "x402 payments"
+ },
+ {
+  "kind": "heading",
+  "title": "Limits",
+  "href": "/docs/x402-payments#limits",
+  "parent": "x402 payments"
+ },
+ {
+  "kind": "doc",
   "title": "Zolva",
   "href": "/docs/zolva"
  },
@@ -1294,6 +1341,54 @@
   "title": "PS_SAFE_005",
   "href": "/docs/errors#PS_SAFE_005",
   "detail": "The timelock's proposer, canceller or executor roles are not as required"
+ },
+ {
+  "kind": "code",
+  "title": "PS_PAY_001",
+  "href": "/docs/errors#PS_PAY_001",
+  "detail": "x402 payments are not turned on for this policy"
+ },
+ {
+  "kind": "code",
+  "title": "PS_PAY_002",
+  "href": "/docs/errors#PS_PAY_002",
+  "detail": "Not a payment to the known settlement contract through Permit2"
+ },
+ {
+  "kind": "code",
+  "title": "PS_PAY_003",
+  "href": "/docs/errors#PS_PAY_003",
+  "detail": "Token not allowed for payments"
+ },
+ {
+  "kind": "code",
+  "title": "PS_PAY_004",
+  "href": "/docs/errors#PS_PAY_004",
+  "detail": "Merchant not on the policy's merchant list"
+ },
+ {
+  "kind": "code",
+  "title": "PS_PAY_005",
+  "href": "/docs/errors#PS_PAY_005",
+  "detail": "Payment fee above the policy maximum"
+ },
+ {
+  "kind": "code",
+  "title": "PS_PAY_006",
+  "href": "/docs/errors#PS_PAY_006",
+  "detail": "Payment signature valid for too long, or already expired"
+ },
+ {
+  "kind": "code",
+  "title": "PS_PAY_007",
+  "href": "/docs/errors#PS_PAY_007",
+  "detail": "Payment above the per-payment maximum"
+ },
+ {
+  "kind": "code",
+  "title": "PS_PAY_008",
+  "href": "/docs/errors#PS_PAY_008",
+  "detail": "Permit2 approval unlimited or above the policy's cap"
  },
  {
   "kind": "address",

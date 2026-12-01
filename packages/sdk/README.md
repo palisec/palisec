@@ -37,6 +37,7 @@ try {
 - `authorize(intent)` records a decision and returns `ALLOW`, `DENY` or `REQUIRES_HUMAN_SIGNATURE`. Safe to retry: the request ID is the idempotency key.
 - `evaluate(intent)` is a dry run that reserves nothing.
 - `executeWithSmartAccount(agentKey, intent)` authorizes, has PALISEC co-sign, and submits through a PALISEC smart account, so the agent cannot skip the check on chain.
+- `@palisec/sdk/x402`: `payX402(opts, url)` and `wrapFetchWithPalisec(opts)` pay x402 APIs from a PALISEC smart account through Tender's tender-swap scheme. PALISEC co-signs the account's Permit2 signature only after the payment passes the policy; `permit2ApprovalData(amount)` builds the one capped Permit2 approval. Needs viem.
 - `fromEthers(signer)` adapts an ethers v6 signer (checks its network). A wallet on another chain, or another account than the agent's, is refused before sending.
 - `waitForApproval(id)`, `getOperation(id)`, `cancel(id)` (withdraws a pending approval).
 - `createPalisecTools(client)` gives the OpenAI Agents SDK, the Vercel AI SDK and LangGraph the same framework-neutral tools.

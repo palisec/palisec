@@ -3,7 +3,7 @@ import { provenInput } from "./zolva";
 import { evaluateDual, type Disagreement } from "@palisec/policy-engine";
 import {
   type evaluate,
-  fingerprint,
+  loopKeys,
   RETRYABLE,
   selectorOf,
   treasurySold,
@@ -14,6 +14,7 @@ import {
   type Intent,
   type LedgerState,
   type OwnerSwapRead,
+  type X402Payment,
   type Policy,
   type ReasonCode,
   type Reservation,
@@ -154,8 +155,11 @@ const assetSafetyOn = (p: Policy | null) => p?.asset_safety?.enabled === true;
 const simulationNeeded = (p: Policy | null) => assetSafetyOn(p) || lossLimitOn(p) || tokenSpendOn(p) || treasuryOn(p) || tokenSafetyOn(p);
 /** Calls without calldata are simulated too when token spend, the treasury guard or token safety needs every movement. */
 const simulateEveryCall = (p: Policy | null) => tokenSpendOn(p) || treasuryOn(p) || tokenSafetyOn(p);
-/** Token spend: prices for the tokens a transaction may spend, read alongside the other inputs. */
-const spendPricesFor = (p: Policy | null, chainId: number) => (tokenSpendOn(p) ? spendPrices(chainId, p!.token_spend!.max_closed_market_price_age_seconds) : null);
+/** x402 payments are on: payments and the Permit2 approval they need are priced, like token spend. */
+export const paymentsOn = (p: Policy | null) => p?.x402_payments?.enabled === true;
+/** Token spend and x402 payments: prices for the tokens a transaction or payment may spend, read alongside the other inputs. */
+const spendPricesFor = (p: Policy | null, chainId: number) =>
+  tokenSpendOn(p) || paymentsOn(p) ? spendPrices(chainId, p!.token_spend?.max_closed_market_price_age_seconds ?? 259200) : null;
 
 /**
  * Token safety: the QProof reports the decision used are kept with its token safety check (verdict, check time, block
@@ -223,10 +227,14 @@ export async function testDraft(doc: Record<string, unknown>, body: Record<strin
 /** Chain reads a caller makes before the decision for one kind of request (the owner swap that makes an account fully bound). */
 export interface ExtraInputs {
   owner_swap?: OwnerSwapRead | null;
+  /** x402 payments: the decoded Permit2 witness transfer the agent asks Palisec to co-sign (not a transaction). */
+  x402_payment?: X402Payment;
+  /** Kept with the decision: the URL paid for and the hashes the co-signer would sign. */
+  x402_record?: { resource_url: string; permit2_digest: string; safe_message_hash: string };
 }
 
 async function prepare(agent: AgentContext, input: IntentInput, extra: ExtraInputs = {}): Promise<Prepared> {
-  const selector = selectorOf(input.data);
+  const paying = extra.x402_payment !== undefined;
   const intent: Intent = {
     request_id: input.request_id,
     agent_id: agent.agentId,
@@ -236,11 +244,11 @@ async function prepare(agent: AgentContext, input: IntentInput, extra: ExtraInpu
     value_wei: input.value_wei,
     data: input.data,
     deadline: input.deadline,
+    ...(paying ? { x402_payment: extra.x402_payment } : {}),
   };
   // The same fingerprints the reference evaluator uses, so the database recheck agrees with it.
-  const calldataFp = fingerprint(`${intent.to.toLowerCase()}|${intent.data.toLowerCase()}`);
-  const intentFp = fingerprint(`${intent.agent_id}|${intent.to.toLowerCase()}|${selector ?? "native"}|${intent.value_wei}`);
-  const requestHash = await sha256Hex(canonicalJson({ ...input, from: agent.account }));
+  const { calldataKey: calldataFp, intentKey: intentFp } = loopKeys(intent);
+  const requestHash = await sha256Hex(canonicalJson({ ...input, from: agent.account, ...(paying ? { x402_payment: extra.x402_payment } : {}) }));
 
   const [snap] = await db()`
     SELECT
@@ -288,7 +296,8 @@ async function prepare(agent: AgentContext, input: IntentInput, extra: ExtraInpu
   const control = policy?.control_binding ? readControl(policy.account.chain_id, policy.control_binding) : null;
   const feed = denyFeedInput();
   const { env, feeWei } = await liveEnvironment(
-    input, now, agent.emergencyStop, agent.agentStatus === "active" ? [] : [agent.agentId], simulationNeeded(policy) ? agent.account : null, simulateEveryCall(policy),
+    // A payment is a signature, not a transaction: nothing to simulate.
+    input, now, agent.emergencyStop, agent.agentStatus === "active" ? [] : [agent.agentId], simulationNeeded(policy) && !paying ? agent.account : null, simulateEveryCall(policy),
     policy?.recovery_provider?.require_recoverable === true ? { orgId: agent.orgId, account: agent.account, workflowId: agent.recoveryWorkflowId } : null,
     lossLimitOn(policy) && agent.policyId ? { orgId: agent.orgId, policyUuid: agent.policyId, chainId: input.chain_id, account: agent.account, policy: policy! } : null,
   );
@@ -304,12 +313,14 @@ async function prepare(agent: AgentContext, input: IntentInput, extra: ExtraInpu
   const denied = await feed;
   if (denied) env.deny_feed = denied;
   // Token safety: QProof reports for the tokens the simulation shows coming in or being approved.
-  if (tokenSafetyOn(policy)) {
+  if (tokenSafetyOn(policy) && !paying) {
     const ts = await tokenSafetyInput(policy!, input.chain_id, agent.account, intent, env.asset_simulation, now);
     if (ts) env.token_safety = ts;
   }
   if ("owner_swap" in extra) env.owner_swap = extra.owner_swap ?? null;
   const { result, checks } = withTokenSafety(finish(evaluateDual(policy, intent, state, env, reportEngine), input.chain_id), policy, env, input.chain_id);
+  // A payment's decision keeps what it pays for with its payment check: merchant, amounts, token, fee, resource.
+  const recorded = paying ? checks.map((c) => (c.id === "payment" ? { ...c, x402: { ...extra.x402_payment, ...(extra.x402_record ?? {}) } } : c)) : checks;
   const reserved = result.next_state.reservations.find((r) => r.request_id === input.request_id && r.state !== "released");
   return {
     intent,
@@ -320,10 +331,10 @@ async function prepare(agent: AgentContext, input: IntentInput, extra: ExtraInpu
     calldataFp,
     intentFp,
     usdMicros: reserved ? BigInt(reserved.amount_usd_micros) : 0n,
-    feeWei,
+    feeWei: paying ? null : feeWei,
     treasurySold: result.decision === "DENY" ? 0n : treasurySold(policy, env.asset_simulation),
     treasuryCap: treasuryCapFor(policy, env.treasury),
-    result: { ...result, checks },
+    result: { ...result, checks: recorded },
   };
 }
 
@@ -435,7 +446,7 @@ async function recordOperation(
     value_wei: input.value_wei,
     data: input.data,
     selector: selectorOf(input.data),
-    gas_limit: input.gas_limit,
+    gas_limit: p.intent.x402_payment ? null : input.gas_limit,
     fee_wei: p.feeWei?.toString() ?? null,
     usd_micros: p.usdMicros.toString(),
     deadline: input.deadline,
