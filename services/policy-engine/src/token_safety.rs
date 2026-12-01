@@ -139,7 +139,8 @@ pub fn check(policy: &Value, intent: &Value, env: &Value, now: i64, selector: Op
             Fail("PS_TOKEN_002", format!("{why} A missing, partial or old report is never clear, so the request fails closed."))
         }
     };
-    if selector.is_some() && !simulated {
+    // No shortcut for calls without a selector: sending ETH can run a receive or fallback function that hands over a token.
+    if !simulated {
         return Ok(incomplete("No simulation of this call, so the tokens it acquires are unknown.".into()));
     }
     if tokens.is_empty() {

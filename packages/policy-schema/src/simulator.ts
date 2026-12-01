@@ -872,7 +872,8 @@ function tokenSafetyCheck(policy: Policy, intent: Intent, env: Environment, sele
     rules.on_incomplete === "review"
       ? { status: "review", code: "PS_TOKEN_002", detail: `${why} A missing, partial or old report is never clear; the policy holds this for a person.` }
       : { status: "fail", code: "PS_TOKEN_002", detail: `${why} A missing, partial or old report is never clear, so the request fails closed.` };
-  if (selector && !simulated) return incomplete("No simulation of this call, so the tokens it acquires are unknown.");
+  // No shortcut for calls without a selector: sending ETH can run a receive or fallback function that hands over a token.
+  if (!simulated) return incomplete("No simulation of this call, so the tokens it acquires are unknown.");
   if (tokens.size === 0) return { status: "pass", detail: "The operation acquires or approves no token that needs a safety report." };
 
   const reports = safetyReports(env);

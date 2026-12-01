@@ -33,6 +33,8 @@ import { spendPrices, tokenSpendOn } from "./valuation";
 import { treasuryCapFor, treasuryOn, treasuryWindow } from "./treasury";
 import { readControl } from "./control-epoch";
 import { denyFeedInput } from "./deny-feed";
+import { tokenSafetyInput, tokenSafetyOn } from "./token-safety";
+import { qproofScanUrl } from "@/lib/token-safety-check";
 import type { ReceiptJson } from "policy-enforced-accounts";
 
 /** How long an ALLOW can be used, and how long a request may wait for a human approver. */
@@ -148,11 +150,27 @@ async function liveEnvironment(
 /** Asset safety applies to this policy: the request's declared intent goes to the engines and the operation is simulated. */
 const assetSafetyOn = (p: Policy | null) => p?.asset_safety?.enabled === true;
 /** The operation is simulated when asset safety, a loss limit or the token spend rule needs its balance changes. */
-const simulationNeeded = (p: Policy | null) => assetSafetyOn(p) || lossLimitOn(p) || tokenSpendOn(p) || treasuryOn(p);
-/** Calls without calldata are simulated too when token spend or the treasury guard needs every movement. */
-const simulateEveryCall = (p: Policy | null) => tokenSpendOn(p) || treasuryOn(p);
+const simulationNeeded = (p: Policy | null) => assetSafetyOn(p) || lossLimitOn(p) || tokenSpendOn(p) || treasuryOn(p) || tokenSafetyOn(p);
+/** Calls without calldata are simulated too when token spend, the treasury guard or token safety needs every movement. */
+const simulateEveryCall = (p: Policy | null) => tokenSpendOn(p) || treasuryOn(p) || tokenSafetyOn(p);
 /** Token spend: prices for the tokens a transaction may spend, read alongside the other inputs. */
 const spendPricesFor = (p: Policy | null, chainId: number) => (tokenSpendOn(p) ? spendPrices(chainId, p!.token_spend!.max_closed_market_price_age_seconds) : null);
+
+/**
+ * Token safety: the QProof reports the decision used are kept with its token safety check (verdict, check time, block
+ * and report link per token), so a denial can be checked against QHooks' own report. With `fetch: "paid"`, a missing or
+ * old report also says where the agent can buy a fresh scan from QHooks itself (Palisec never pays or relays payment).
+ */
+function withTokenSafety(r: { result: ReturnType<typeof evaluate>; checks: CheckResult[] }, policy: Policy | null, env: Environment, chainId: number) {
+  const reports = env.token_safety?.reports;
+  const checks = reports ? r.checks.map((c) => (c.id === "token_safety" ? { ...c, qproof: reports } : c)) : r.checks;
+  let result = r.result;
+  if (result.reason_code === "PS_TOKEN_002" && policy?.token_safety?.fetch === "paid") {
+    const missing = (reports ?? []).find((x) => x.level === null || x.stale) ?? null;
+    if (missing) result = { ...result, message: `${result.message} A fresh QProof scan can be bought from QHooks (x402): ${qproofScanUrl(chainId, missing.token)}` };
+  }
+  return { result, checks };
+}
 
 /** Disabled chains deny, and live-only checks say plainly that this deployment does not perform them. */
 function finish(r: ReturnType<typeof evaluate>, chainId: number) {
@@ -191,7 +209,11 @@ export async function testDraft(doc: Record<string, unknown>, body: Record<strin
   const { env } = await liveEnvironment(input, now, false, [], simulationNeeded(policy) ? intent.from : null, simulateEveryCall(policy), null, lossTarget, false);
   if (prices) env.spend_prices = await prices;
   if (treasuryOn(policy)) env.treasury = await treasuryWindow(input.chain_id, intent.from, policy);
-  const { result, checks } = finish(evaluateDual(policy, intent, { reservations: [], seen_request_ids: [], calldata_seen: {}, intent_seen: {} }, env, reportEngine), input.chain_id);
+  if (tokenSafetyOn(policy)) {
+    const ts = await tokenSafetyInput(policy, input.chain_id, intent.from, intent, env.asset_simulation, now);
+    if (ts) env.token_safety = ts;
+  }
+  const { result, checks } = withTokenSafety(finish(evaluateDual(policy, intent, { reservations: [], seen_request_ids: [], calldata_seen: {}, intent_seen: {} }, env, reportEngine), input.chain_id), policy, env, input.chain_id);
   return { decision: result.decision, reason_code: result.reason_code, message: result.message, checks, inputs: { fee_estimate_wei: env.fee_estimate_wei, eth_usd: env.eth_usd } };
 }
 
@@ -274,7 +296,12 @@ async function prepare(agent: AgentContext, input: IntentInput): Promise<Prepare
   if (control) env.control = await control;
   const denied = await feed;
   if (denied) env.deny_feed = denied;
-  const { result, checks } = finish(evaluateDual(policy, intent, state, env, reportEngine), input.chain_id);
+  // Token safety: QProof reports for the tokens the simulation shows coming in or being approved.
+  if (tokenSafetyOn(policy)) {
+    const ts = await tokenSafetyInput(policy!, input.chain_id, agent.account, intent, env.asset_simulation, now);
+    if (ts) env.token_safety = ts;
+  }
+  const { result, checks } = withTokenSafety(finish(evaluateDual(policy, intent, state, env, reportEngine), input.chain_id), policy, env, input.chain_id);
   const reserved = result.next_state.reservations.find((r) => r.request_id === input.request_id && r.state !== "released");
   return {
     intent,
