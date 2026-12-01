@@ -617,6 +617,12 @@
  },
  {
   "kind": "heading",
+  "title": "Token safety (schema 1.8)",
+  "href": "/docs/policies#token-safety",
+  "parent": "Policy schema"
+ },
+ {
+  "kind": "heading",
   "title": "Loosening delay",
   "href": "/docs/policies#loosening-delay",
   "parent": "Policy schema"
@@ -837,6 +843,41 @@
   "title": "What the token is not",
   "href": "/docs/token#what-it-is-not",
   "parent": "Token"
+ },
+ {
+  "kind": "doc",
+  "title": "Token safety",
+  "href": "/docs/token-safety"
+ },
+ {
+  "kind": "heading",
+  "title": "The rule",
+  "href": "/docs/token-safety#rule",
+  "parent": "Token safety"
+ },
+ {
+  "kind": "heading",
+  "title": "Which tokens are checked",
+  "href": "/docs/token-safety#which",
+  "parent": "Token safety"
+ },
+ {
+  "kind": "heading",
+  "title": "Where the report comes from",
+  "href": "/docs/token-safety#source",
+  "parent": "Token safety"
+ },
+ {
+  "kind": "heading",
+  "title": "What each decision keeps",
+  "href": "/docs/token-safety#record",
+  "parent": "Token safety"
+ },
+ {
+  "kind": "heading",
+  "title": "Turning it on and off",
+  "href": "/docs/token-safety#changes",
+  "parent": "Token safety"
  },
  {
   "kind": "doc",
@@ -1211,6 +1252,24 @@
   "title": "PS_POLICY_003",
   "href": "/docs/errors#PS_POLICY_003",
   "detail": "Address on an imported deny list"
+ },
+ {
+  "kind": "code",
+  "title": "PS_TOKEN_001",
+  "href": "/docs/errors#PS_TOKEN_001",
+  "detail": "Token rated danger or not sellable by its safety report"
+ },
+ {
+  "kind": "code",
+  "title": "PS_TOKEN_002",
+  "href": "/docs/errors#PS_TOKEN_002",
+  "detail": "No complete, current safety report for the token"
+ },
+ {
+  "kind": "code",
+  "title": "PS_TOKEN_003",
+  "href": "/docs/errors#PS_TOKEN_003",
+  "detail": "Token on watch in its safety report"
  },
  {
   "kind": "address",

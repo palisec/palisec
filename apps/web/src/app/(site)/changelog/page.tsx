@@ -12,6 +12,16 @@ export const metadata: Metadata = {
 
 const ENTRIES = [
   {
+    version: "1.15.0",
+    date: "2026-12-01",
+    tag: "Token safety",
+    changes: [
+      "Token safety: policy schema 1.8 adds token_safety. Before a decision, Palisec reads QHooks' QProof report for every token an operation acquires (simulated inflows and approvals, and the asset intent) or grants an allowance on (approve, increaseAllowance, permit, Permit2). A token rated danger or not sellable is denied with PS_TOKEN_001. A missing, partial or older report than the policy's max_report_age_seconds (default 6 hours), or QHooks not answering, is never clear: PS_TOKEN_002, denied or held for a person. A token on watch is allowed, held or denied as the policy says (PS_TOKEN_003). Both engines evaluate the rule and must agree. Guide: /docs/token-safety.",
+      "Each decision keeps the QProof record it used: the level, sellable, checked at, block and report link. The console shows it on denied attempts, adds token safety to the rule builder and a QProof card to the agent page. Palisec never pays for a report; with fetch set to paid, a PS_TOKEN_002 answer names QHooks' paid scan, which the agent buys from QHooks itself.",
+      "TypeScript SDK @palisec/sdk 0.6.5, Python SDK 0.4.13 and policy-enforced-accounts 0.3.2 carry schema 1.8 and the PS_TOKEN codes (mapped to ASSET_UNSAFE and DEPENDENCY_UNAVAILABLE in ERC-8511 receipts).",
+    ],
+  },
+  {
     version: "1.14.2",
     date: "2026-11-30",
     tag: "Policy schema",
