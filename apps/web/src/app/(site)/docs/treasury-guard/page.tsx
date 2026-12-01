@@ -130,6 +130,31 @@ export default function TreasuryGuardDocsPage() {
       </ul>
 
       <h2 id="fully-bound">Making it fully bound</h2>
+      <p>
+        In the console, open <strong>Smart accounts → Make it fully bound</strong>, signed in with the recovery owner&apos;s wallet. It shows who can sign
+        without Palisec and the lock date, then takes two transactions from that wallet:
+      </p>
+      <ol>
+        <li>
+          <strong>Deploy the timelock.</strong> OpenZeppelin <code>TimelockController</code> 4.9.6, prefilled: a minimum delay of at least the time left on
+          the lock (the console suggests seven days more; you can choose longer), your wallet as the only proposer and canceller, anyone as executor, and
+          no admin (address 0), so nobody can grant roles later.
+        </li>
+        <li>
+          <strong>Replace the recovery owner.</strong> <code>swapOwner(prevOwner, recoveryOwner, timelock)</code> on the Safe, signed by the recovery owner and
+          co-signed by Palisec. Owner changes are otherwise refused (PS_SAFE_001); this one is allowed because it binds the account further, and only after
+          both engines check what the chain shows:
+          <ul>
+            <li>the new owner&apos;s code is the known TimelockController, deployed directly (otherwise PS_SAFE_002);</li>
+            <li>its minimum delay is at least the time left on the lock (otherwise PS_SAFE_003);</li>
+            <li>nobody but the timelock itself holds its admin role (otherwise PS_SAFE_004);</li>
+            <li>the owner being replaced is its only proposer and canceller, and anyone may execute (otherwise PS_SAFE_005).</li>
+          </ul>
+          A chain that cannot be read fails closed (PS_STATE_001). Palisec co-signs that one transaction once; the decision is kept like any other.
+        </li>
+        <li>The console reads the owners again, and the account&apos;s public page says <em>Fully bound</em>, with the timelock linked on the explorer.</li>
+      </ol>
+      <p>The same two steps by hand, for a team that prefers its own tools:</p>
       <ol>
         <li>Deploy a timelock (for example OpenZeppelin&apos;s <code>TimelockController</code>) with a minimum delay at least as long as the lock, the team&apos;s multisig as proposer and canceller, and anyone as executor.</li>
         <li>Replace the recovery owner with the timelock: the Safe&apos;s <code>swapOwner(prevOwner, recoveryOwner, timelock)</code>, signed by two owners.</li>
