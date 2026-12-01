@@ -12,7 +12,8 @@ import { logEvent } from "./http";
  * malformed answers become "no report", which the engines never treat as clear.
  */
 
-const TIMEOUT_MS = 4000;
+const TIMEOUT_MS = 8000; // QHooks answers in 4 to 7 s
+const BALANCE_TIMEOUT_MS = 4000;
 const CACHE_MS = 30_000;
 const MAX_BYTES = 2_000_000;
 const MAX_TOKENS = 8;
@@ -47,7 +48,7 @@ async function holds(chainId: number, account: Address, token: Address): Promise
   const chain = CHAINS[chainId as ChainId];
   if (!chain?.enabled) return false;
   try {
-    const client = createPublicClient({ transport: chainTransport(chainId as ChainId, TIMEOUT_MS) });
+    const client = createPublicClient({ transport: chainTransport(chainId as ChainId, BALANCE_TIMEOUT_MS) });
     const bal = await client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [account] });
     return bal > 0n;
   } catch {

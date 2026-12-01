@@ -56,7 +56,7 @@ export default function TokenSafetyDocsPage() {
       <p>
         Before each decision the server reads QHooks&apos; free saved report for each token, the same answer as QHooks&apos;
         <code>qproof_check</code> MCP tool. A report older than 15 minutes asks QHooks to refresh it, so a retry a little later usually
-        finds a current one. Answers are cached for 30 seconds; each read times out after 4 seconds.
+        finds a current one. Answers are cached for 30 seconds; each read times out after 8 seconds.
       </p>
       <CodeBlock code={READ} />
       <p>
