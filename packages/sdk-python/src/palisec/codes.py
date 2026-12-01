@@ -40,6 +40,9 @@ REASON_CODES: dict[str, str] = {
     "PS_SAFE_001": "Change to the account's owners, threshold, modules, guard or fallback handler not allowed",
     "PS_CONTROL_001": "Control of the account changed: the current controller must publish the policy again",
     "PS_POLICY_003": "Address on an imported deny list",
+    "PS_TOKEN_001": "Token rated danger or not sellable by its safety report",
+    "PS_TOKEN_002": "No complete, current safety report for the token",
+    "PS_TOKEN_003": "Token on watch in its safety report",
 }
 
 #: Whether a client may retry the same request after the condition clears.
@@ -81,4 +84,7 @@ RETRYABLE: dict[str, bool] = {
     "PS_SAFE_001": False,
     "PS_CONTROL_001": False,
     "PS_POLICY_003": False,
+    "PS_TOKEN_001": False,
+    "PS_TOKEN_002": True,
+    "PS_TOKEN_003": False,
 }
