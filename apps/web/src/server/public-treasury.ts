@@ -8,6 +8,7 @@ import { db } from "./db";
 import { HttpError, logEvent } from "./http";
 import { describeAction } from "./public-data";
 import { signReceipt } from "./peaa";
+import { palisecSigner } from "./smart-accounts";
 
 /**
  * The public page of a protected agent's treasury: the rules and the lock read from the policy that decides
@@ -76,8 +77,9 @@ async function guardedPolicy(account: string) {
  * alone, so the rules bind the team only when one of them is a contract the team cannot use at once: a
  * timelock whose minimum delay outlasts the treasury lock.
  */
-export async function recoveryOwner(account: Address, lockedUntil: number): Promise<RecoveryOwner> {
-  const client = createPublicClient({ transport: chainTransport(CHAIN) });
+export async function recoveryOwner(account: Address, lockedUntil: number, chainId: number = CHAIN): Promise<RecoveryOwner> {
+  const client = createPublicClient({ transport: chainTransport(chainId as typeof CHAIN) });
+  const cosigner = palisecSigner(chainId)?.address.toLowerCase() ?? COSIGNER;
   try {
     const [owners, threshold] = await Promise.all([
       client.readContract({ address: account, abi: SAFE, functionName: "getOwners" }),
@@ -85,7 +87,7 @@ export async function recoveryOwner(account: Address, lockedUntil: number): Prom
     ]);
     const rows = await Promise.all(
       owners.map(async (o) => {
-        if (o.toLowerCase() === COSIGNER) return { address: getAddress(o), role: "palisec" as const, min_delay_seconds: null };
+        if (o.toLowerCase() === cosigner) return { address: getAddress(o), role: "palisec" as const, min_delay_seconds: null };
         const code = await client.getCode({ address: o });
         if (!code || code === "0x") return { address: getAddress(o), role: "key" as const, min_delay_seconds: null };
         const delay = await client.readContract({ address: o, abi: TIMELOCK, functionName: "getMinDelay" }).then(Number).catch(() => null);

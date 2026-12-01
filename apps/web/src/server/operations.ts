@@ -13,6 +13,7 @@ import {
   type Environment,
   type Intent,
   type LedgerState,
+  type OwnerSwapRead,
   type Policy,
   type ReasonCode,
   type Reservation,
@@ -219,7 +220,12 @@ export async function testDraft(doc: Record<string, unknown>, body: Record<strin
 }
 
 /** Snapshot of authoritative state, then both evaluators (Rust and reference, which must agree). Pure read: nothing is recorded. */
-async function prepare(agent: AgentContext, input: IntentInput): Promise<Prepared> {
+/** Chain reads a caller makes before the decision for one kind of request (the owner swap that makes an account fully bound). */
+export interface ExtraInputs {
+  owner_swap?: OwnerSwapRead | null;
+}
+
+async function prepare(agent: AgentContext, input: IntentInput, extra: ExtraInputs = {}): Promise<Prepared> {
   const selector = selectorOf(input.data);
   const intent: Intent = {
     request_id: input.request_id,
@@ -302,6 +308,7 @@ async function prepare(agent: AgentContext, input: IntentInput): Promise<Prepare
     const ts = await tokenSafetyInput(policy!, input.chain_id, agent.account, intent, env.asset_simulation, now);
     if (ts) env.token_safety = ts;
   }
+  if ("owner_swap" in extra) env.owner_swap = extra.owner_swap ?? null;
   const { result, checks } = withTokenSafety(finish(evaluateDual(policy, intent, state, env, reportEngine), input.chain_id), policy, env, input.chain_id);
   const reserved = result.next_state.reservations.find((r) => r.request_id === input.request_id && r.state !== "released");
   return {
@@ -375,8 +382,9 @@ export async function createOperation(
   agent: AgentContext,
   input: IntentInput,
   idempotencyKey: string | null,
+  extra: ExtraInputs = {},
 ): Promise<{ status: number; body: DecisionResponse; replayed: boolean; meter: Meter | null }> {
-  const p = await prepare(agent, input);
+  const p = await prepare(agent, input, extra);
   // Billing: one mainnet decision is metered before it is recorded (402 PS_CREDIT_001 when nothing is
   // left); the unit is given back below if no decision is recorded. The evaluation itself is unchanged.
   const meter = await meterDecision(agent, input.request_id);

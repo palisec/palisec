@@ -43,6 +43,9 @@ export const ENDPOINTS: { group: string; items: Endpoint[] }[] = [
       { method: "GET", path: "/operations/{id}/execution", auth: "session or key", role: "viewer", summary: "Execution status: not_prepared, prepared, submitted, executed or reverted, with the transaction hash once included." },
       { method: "GET", path: "/smart-accounts", auth: "session or key", role: "viewer", summary: "Co-signer address, contract addresses and whether submission is available. Members also get each agent's account, inspected on chain." },
       { method: "GET", path: "/smart-accounts/{address}", auth: "session or key", role: "viewer", summary: "Reads an account on chain: Safe owners, threshold, 4337 module, and whether Palisec enforces it." },
+      { method: "GET", path: "/smart-accounts/{address}/binding", auth: "session", role: "viewer", summary: "Making it fully bound: who can sign without Palisec, the treasury lock, the delay a timelock needs, and the TimelockController creation code." },
+      { method: "POST", path: "/smart-accounts/{address}/owner-swap", auth: "session", role: "admin", summary: "Decides swapOwner(recovery key → timelock) under the account's policy (PS_SAFE_001 to 005); on ALLOW returns Palisec's signature over that one Safe transaction, once." },
+      { method: "POST", path: "/smart-accounts/{address}/owner-swap/{id}/executed", auth: "session", role: "admin", summary: "Records the transaction that executed a co-signed owner swap, then returns the account's binding status read again." },
     ],
   },
   {
