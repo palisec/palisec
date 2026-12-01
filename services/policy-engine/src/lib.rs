@@ -19,6 +19,7 @@ pub mod recovery;
 pub mod spend;
 pub mod token_safety;
 pub mod treasury;
+pub mod x402;
 pub mod js;
 pub mod validate;
 

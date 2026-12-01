@@ -56,10 +56,10 @@ export function validatePolicy(doc: unknown): ValidationError[] {
   fields(doc, $, [
     "schema_version", "policy_id", "version", "account", "status",
     "limits", "cooldowns", "contracts", "human_approval", "failure_mode", "asset_safety", "recovery_provider", "loss_limit", "proven_record", "token_spend", "treasury_guard",
-    "account_config", "control_binding", "token_safety",
+    "account_config", "control_binding", "token_safety", "x402_payments",
   ]);
 
-  if (!(SCHEMA_VERSIONS as readonly unknown[]).includes(doc.schema_version)) err("$.schema_version", 'must be "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7" or "1.8"');
+  if (!(SCHEMA_VERSIONS as readonly unknown[]).includes(doc.schema_version)) err("$.schema_version", 'must be "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8" or "1.9"');
   if (typeof doc.policy_id !== "string" || !POLICY_ID.test(doc.policy_id))
     err("$.policy_id", "must be 3-64 chars of a-z, 0-9, _");
   int(doc, "version", $, 1, 2 ** 31 - 1);
@@ -296,6 +296,23 @@ export function validatePolicy(doc: unknown): ValidationError[] {
       if (ts.fetch !== "cached" && ts.fetch !== "paid") err(`${p}.fetch`, 'must be "cached" or "paid"');
       const ex = ts.exempt_tokens;
       if (!Array.isArray(ex) || ex.length > 20 || ex.some((a) => typeof a !== "string" || !ADDRESS.test(a))) err(`${p}.exempt_tokens`, "must be a list of at most 20 addresses");
+    }
+  }
+
+  if (doc.x402_payments !== undefined) {
+    if (!atLeast(doc.schema_version, "1.9")) err("$.x402_payments", 'requires schema_version "1.9" or later');
+    const xp = obj(doc, "x402_payments", $);
+    if (xp) {
+      const p = "$.x402_payments";
+      fields(xp, p, ["enabled", "rail", "tokens", "merchants", "max_payment_usd_micros", "review_above_usd_micros", "max_fee_usd_micros", "max_deadline_seconds", "max_allowance_usd_micros"]);
+      bool(xp, "enabled", p);
+      if (xp.rail !== "tender") err(`${p}.rail`, 'must be "tender"');
+      const tk = xp.tokens;
+      if (!Array.isArray(tk) || tk.length < 1 || tk.length > 8 || tk.some((a) => typeof a !== "string" || !ADDRESS.test(a))) err(`${p}.tokens`, "must be a list of 1 to 8 addresses");
+      const mc = xp.merchants;
+      if (!Array.isArray(mc) || mc.length > 64 || mc.some((a) => typeof a !== "string" || !ADDRESS.test(a))) err(`${p}.merchants`, "must be a list of at most 64 addresses");
+      for (const k of ["max_payment_usd_micros", "review_above_usd_micros", "max_fee_usd_micros", "max_allowance_usd_micros"]) uint(xp, k, p);
+      int(xp, "max_deadline_seconds", p, 30, 3600);
     }
   }
 

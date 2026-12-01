@@ -83,7 +83,7 @@ pub fn format_bps(bps: i64) -> String {
     format!("{}.{:0>2}%", bps.div_euclid(100), bps.rem_euclid(100))
 }
 
-pub fn check(policy: &Value, intent: &Value, env: &Value, now: i64, selector: Option<&str>) -> Res<Asset> {
+pub fn check(policy: &Value, intent: &Value, env: &Value, now: i64, selector: Option<&str>, skip_spender: Option<&str>) -> Res<Asset> {
     let rules = match policy.get("asset_safety") {
         Some(Value::Object(r)) => r,
         _ => return Ok(Pass("Asset safety is off for this policy.".into())),
@@ -162,7 +162,7 @@ pub fn check(policy: &Value, intent: &Value, env: &Value, now: i64, selector: Op
         let unlimited = BigUint::from(1u32) << 128u32;
         for (token, spender, amount) in &approvals {
             let trusted = !deny.contains(spender) && allow.contains(spender);
-            if *amount == BigUint::default() || trusted {
+            if *amount == BigUint::default() || trusted || Some(spender.as_str()) == skip_spender {
                 continue;
             }
             let allowed = get(&spend, token);

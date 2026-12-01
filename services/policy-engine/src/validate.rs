@@ -4,7 +4,7 @@
 use crate::js::{int_in, is_address, is_policy_id, is_selector, is_uint, js_keys};
 use serde_json::{json, Map, Value};
 
-pub const SCHEMA_VERSIONS: [&str; 9] = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"];
+pub const SCHEMA_VERSIONS: [&str; 10] = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9"];
 const MAX_ALLOWLIST: usize = 256;
 const MAX_SELECTORS: usize = 64;
 const MAX_LOSS_ADDRESSES: usize = 16;
@@ -76,7 +76,7 @@ pub fn validate(doc: &Value) -> Vec<(String, String)> {
     );
 
     if !matches!(doc.get("schema_version"), Some(Value::String(s)) if SCHEMA_VERSIONS.contains(&s.as_str())) {
-        v.err("$.schema_version", "must be \"1.0\", \"1.1\", \"1.2\", \"1.3\", \"1.4\", \"1.5\", \"1.6\", \"1.7\" or \"1.8\"");
+        v.err("$.schema_version", "must be \"1.0\", \"1.1\", \"1.2\", \"1.3\", \"1.4\", \"1.5\", \"1.6\", \"1.7\", \"1.8\" or \"1.9\"");
     }
     if !matches!(doc.get("policy_id"), Some(Value::String(s)) if is_policy_id(s)) {
         v.err("$.policy_id", "must be 3-64 chars of a-z, 0-9, _");
@@ -425,6 +425,35 @@ pub fn validate(doc: &Value) -> Vec<(String, String)> {
         }
     }
 
+    if doc.contains_key("x402_payments") {
+        if !at_least(doc.get("schema_version"), "1.9") {
+            v.err("$.x402_payments", "requires schema_version \"1.9\" or later");
+        }
+        if let Some(xp) = v.obj(doc, "x402_payments", "$") {
+            let p = "$.x402_payments";
+            v.fields(
+                xp,
+                p,
+                &["enabled", "rail", "tokens", "merchants", "max_payment_usd_micros", "review_above_usd_micros", "max_fee_usd_micros", "max_deadline_seconds", "max_allowance_usd_micros"],
+            );
+            v.bool(xp, "enabled", p);
+            if xp.get("rail") != Some(&Value::String("tender".into())) {
+                v.err(format!("{p}.rail"), "must be \"tender\"");
+            }
+            let addrs = |k: &str, min: usize, max: usize| matches!(xp.get(k), Some(Value::Array(a)) if a.len() >= min && a.len() <= max && a.iter().all(|x| matches!(x, Value::String(s) if is_address(s))));
+            if !addrs("tokens", 1, 8) {
+                v.err(format!("{p}.tokens"), "must be a list of 1 to 8 addresses");
+            }
+            if !addrs("merchants", 0, 64) {
+                v.err(format!("{p}.merchants"), "must be a list of at most 64 addresses");
+            }
+            for k in ["max_payment_usd_micros", "review_above_usd_micros", "max_fee_usd_micros", "max_allowance_usd_micros"] {
+                v.uint(xp, k, p);
+            }
+            v.int(xp, "max_deadline_seconds", p, 30, 3600);
+        }
+    }
+
     v.errors
 }
 
@@ -434,6 +463,7 @@ fn without_schema_17_fields(doc: &Map<String, Value>) -> Map<String, Value> {
     d.shift_remove("account_config");
     d.shift_remove("control_binding");
     d.shift_remove("token_safety");
+    d.shift_remove("x402_payments");
     d
 }
 

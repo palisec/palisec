@@ -9,8 +9,9 @@ import type {
   LedgerState,
   Policy,
   Reservation,
+  X402Payment,
 } from "./types";
-import { NATIVE_TOKEN } from "./types";
+import { NATIVE_TOKEN, PERMIT2_ADDRESS, TENDER_SETTLEMENT } from "./types";
 import { validatePolicy } from "./validate";
 
 /**
@@ -120,7 +121,8 @@ export function evaluate(
       !UINT.test(intent.value_wei) ? "value_wei" :
       !HEX.test(intent.data) ? "data" :
       (intent.data.length - 2) / 2 > MAX_CALLDATA_BYTES ? "data (too long)" :
-      !intent.request_id ? "request_id" : null;
+      !intent.request_id ? "request_id" :
+      intent.x402_payment !== undefined ? x402SchemaBad(intent) : null;
     if (bad) return { status: "fail", code: "PS_REQUEST_001", detail: `Invalid field: ${bad}.` };
     return { status: "pass", detail: "All fields well-formed and within size bounds." };
   });
@@ -168,9 +170,24 @@ export function evaluate(
     return r;
   });
 
+  // x402 payments: a payment signature, or the one capped Permit2 approval payments need, is decided by the payment
+  // rules; neither needs an allowlist entry.
+  const pay = intent.x402_payment;
+  let payMode: PaymentMode = null;
+  let payUsd = 0n;
+  run("payment", "x402 payment (Permit2 witness transfer through Tender)", () => {
+    const r = paymentCheck(policy!, intent, env, selector);
+    payMode = r.mode ?? null;
+    payUsd = r.usd ?? 0n;
+    return r;
+  });
+  const mode = payMode as PaymentMode;
+
   const entry = policy?.contracts.allowlist.find((e) => e.address.toLowerCase() === intent.to.toLowerCase());
 
   run("target", "Target contract allowlist", () => {
+    if (mode === "payment") return { status: "pass", detail: "An x402 payment signature, not a call; the payment rules decide it." };
+    if (mode === "permit2_approval") return { status: "pass", detail: "A capped Permit2 approval for x402 payments; no allowlist entry is needed." };
     if (boundSwap) return { status: "pass", detail: "The account's own owner swap to a checked timelock; no allowlist entry is needed." };
     if (!entry) return { status: "fail", code: "PS_TARGET_001", detail: "Target is not on the allowlist; default is deny." };
     if (entry.require_verified_code && env.verified_code[intent.to.toLowerCase()] !== true)
@@ -179,6 +196,8 @@ export function evaluate(
   });
 
   run("method", "Function selector", () => {
+    if (mode === "payment") return { status: "pass", detail: "A payment signature carries no calldata." };
+    if (mode === "permit2_approval") return { status: "pass", detail: "approve to Permit2, within the x402 allowance cap." };
     if (!selector) return { status: "pass", detail: "Native transfer (no calldata)." };
     if (boundSwap) return { status: "pass", detail: "swapOwner to a checked timelock." };
     // setApprovalForAll(operator, true) lets the operator move every token of the collection: an unlimited
@@ -204,6 +223,7 @@ export function evaluate(
   });
 
   run("fee", "Fee estimate", () => {
+    if (mode === "payment") return { status: "pass", detail: "A payment signature: Tender's relayer pays the gas; the account pays no ETH." };
     if (env.fee_estimate_wei === null || !UINT.test(env.fee_estimate_wei))
       return { status: "fail", code: "PS_FEE_001", detail: "Fee estimate unavailable. An unknown fee is never treated as zero." };
     fee = BigInt(env.fee_estimate_wei);
@@ -213,6 +233,10 @@ export function evaluate(
   });
 
   run("price", "Price freshness", () => {
+    if (mode === "payment") {
+      usd = payUsd;
+      return { status: "pass", detail: `Exposure: ${formatUsd(usd)} (the payment, priced by the payment check).` };
+    }
     if (!env.eth_usd) return { status: "fail", code: "PS_STATE_001", detail: "No price available. USD limits cannot be enforced, so the request fails closed." };
     const age = env.now - env.eth_usd.observed_at;
     if (age > policy!.limits.max_price_age_seconds)
@@ -222,7 +246,8 @@ export function evaluate(
   });
 
   run("spend", "Token spend (simulated outflows and open allowances, in USD)", () => {
-    const r = spendCheck(policy!, intent, env, selector, value, usd);
+    if (mode === "payment") return paymentSpend(policy!, usd);
+    const r = spendCheck(policy!, intent, env, selector, value, usd, mode === "permit2_approval" ? PERMIT2 : null);
     usd += r.add;
     return r.outcome;
   });
@@ -246,8 +271,7 @@ export function evaluate(
     return { status: "pass", detail: `${open} of ${max} pending slots in use.` };
   });
 
-  const calldataKey = fingerprint(`${intent.to.toLowerCase()}|${intent.data.toLowerCase()}`);
-  const intentKey = fingerprint(`${intent.agent_id}|${intent.to.toLowerCase()}|${selector ?? "native"}|${intent.value_wei}`);
+  const { calldataKey, intentKey } = loopKeys(intent);
 
   run("loop", "Repeated calldata and intent", () => {
     const c = state.calldata_seen[calldataKey];
@@ -261,15 +285,25 @@ export function evaluate(
     return { status: "pass", detail: "No repeat within the cooldown windows." };
   });
 
-  run("asset", "Asset safety (simulated balance changes, sell leg, tax, approvals)", () => assetCheck(policy!, intent, env, selector));
+  run("asset", "Asset safety (simulated balance changes, sell leg, tax, approvals)", () =>
+    mode === "payment" && policy!.asset_safety?.enabled === true
+      ? { status: "pass", detail: "A payment signature: no transaction to simulate; the payment check bounds what can leave the account." }
+      : assetCheck(policy!, intent, env, selector, mode === "permit2_approval" ? PERMIT2 : null),
+  );
 
-  run("treasury", "Treasury guard (project-token destinations, daily sell cap, approvals, liquidity)", () => treasuryCheck(policy!, env));
+  run("treasury", "Treasury guard (project-token destinations, daily sell cap, approvals, liquidity)", () =>
+    mode === "payment" ? paymentTreasury(policy!, pay!) : treasuryCheck(policy!, env),
+  );
 
   run("recovery", "Recoverable with the recovery provider (checkpoint, guardian)", () => recoveryCheck(policy!, env));
 
-  run("loss", "Loss limit (account value against the window's peak)", () => lossCheck(policy!, intent, env, selector, value));
+  run("loss", "Loss limit (account value against the window's peak)", () => lossCheck(policy!, intent, env, selector, value, mode === "payment" ? pay! : null));
 
-  run("token_safety", "Token safety (QProof reports for tokens acquired or approved)", () => tokenSafetyCheck(policy!, intent, env, selector, usd));
+  run("token_safety", "Token safety (QProof reports for tokens acquired or approved)", () =>
+    mode === "payment" && policy!.token_safety?.enabled === true
+      ? { status: "pass", detail: "A payment acquires and approves no token." }
+      : tokenSafetyCheck(policy!, intent, env, selector, usd),
+  );
 
   run("human", "Human approval threshold", () => {
     const t = BigInt(policy!.human_approval.usd_threshold_micros);
@@ -404,7 +438,7 @@ export function provenUnlocked(policy: Policy, env: Environment): boolean {
  * this function only applies the policy's rules to it, so the result is deterministic.
  * Order: availability and freshness, revert, approvals, sell leg (honeypot), tax, declared intent.
  */
-function assetCheck(policy: Policy, intent: Intent, env: Environment, selector: string | null): Outcome {
+function assetCheck(policy: Policy, intent: Intent, env: Environment, selector: string | null, skipSpender: string | null): Outcome {
   const rules = policy.asset_safety;
   if (!rules || !rules.enabled) return { status: "pass", detail: "Asset safety is off for this policy." };
   if (!selector) return { status: "pass", detail: "Native transfer: no contract call to simulate." };
@@ -445,7 +479,7 @@ function assetCheck(policy: Policy, intent: Intent, env: Environment, selector: 
     const deny = policy.contracts.denylist.map((a) => a.toLowerCase());
     const trusted = (a: string) => !deny.includes(a) && policy.contracts.allowlist.some((e) => e.address.toLowerCase() === a);
     for (const ap of approvals) {
-      if (ap.amount === 0n || trusted(ap.spender)) continue;
+      if (ap.amount === 0n || trusted(ap.spender) || ap.spender === skipSpender) continue;
       const allowed = spend.get(ap.token);
       // An exact declared amount is fine; an unlimited one never is, declared or not.
       if (allowed !== undefined && ap.amount === allowed && ap.amount < UNLIMITED) continue;
@@ -582,7 +616,7 @@ function transferRecipient(data: string): string | null {
  * address, snapshot availability and age, this operation's flows, paused (latched or already over the
  * limit: only risk-reducing actions), then whether this operation would cross the limit.
  */
-function lossCheck(policy: Policy, intent: Intent, env: Environment, selector: string | null, value: bigint): Outcome {
+function lossCheck(policy: Policy, intent: Intent, env: Environment, selector: string | null, value: bigint, pay: X402Payment | null): Outcome {
   const rules = policy.loss_limit;
   if (!rules || !rules.enabled) return { status: "pass", detail: "Loss limit is off for this policy." };
   const exits = rules.exit_addresses.map((a) => a.toLowerCase());
@@ -642,7 +676,10 @@ function lossCheck(policy: Policy, intent: Intent, env: Environment, selector: s
   let out = new Map<string, bigint>();
   let inn = new Map<string, bigint>();
   let approvals: { spender: string; amount: bigint }[] = [];
-  if (selector === null) {
+  if (pay !== null) {
+    // A payment: at most the permit's amount of its token leaves the account.
+    out.set(pay.token.toLowerCase(), BigInt(pay.amount));
+  } else if (selector === null) {
     if (value > 0n) out.set(NATIVE_TOKEN, value);
   } else {
     if (rawSim === undefined || rawSim === null) return unavailable("No simulation of this operation, so its effect on the account's value is unknown.");
@@ -989,7 +1026,7 @@ const APPROVE_SELECTOR = "0x095ea7b3";
  * simulation availability and age, revert, output back to the account, unbounded allowances, prices,
  * then the per-transaction USD cap. `base` is the exposure so far (value + fee); `add` is what this adds.
  */
-function spendCheck(policy: Policy, intent: Intent, env: Environment, selector: string | null, value: bigint, base: bigint): { outcome: Outcome; add: bigint } {
+function spendCheck(policy: Policy, intent: Intent, env: Environment, selector: string | null, value: bigint, base: bigint, skipSpender: string | null): { outcome: Outcome; add: bigint } {
   const rules = policy.token_spend;
   if (!rules || !rules.enabled) return { outcome: { status: "pass", detail: "Token spend is not counted by this policy: the limits count ETH value and fee only." }, add: 0n };
   const cap = BigInt(rules.max_transaction_usd_micros);
@@ -1020,7 +1057,9 @@ function spendCheck(policy: Policy, intent: Intent, env: Environment, selector: 
   // Allowance left open per (token, spender): read at the end of the operation when the simulation has
   // it, otherwise the last amount approved. Either way it could be spent later without another check.
   const open = new Map<string, { token: string; spender: string; amount: bigint }>();
-  for (const a of sim.allowances_after === undefined ? approvals : allowanceList(sim.allowances_after, "allowances_after")) open.set(`${a.token}|${a.spender}`, a);
+  // The capped Permit2 approval for x402 payments is not counted: nothing moves through it without a co-signed payment.
+  for (const a of sim.allowances_after === undefined ? approvals : allowanceList(sim.allowances_after, "allowances_after"))
+    if (a.spender !== skipSpender) open.set(`${a.token}|${a.spender}`, a);
 
   const spent = [...outflows].filter(([t]) => t !== NATIVE_TOKEN);
   if (rules.require_output_to_account && selector !== TRANSFER_SELECTOR && selector !== APPROVE_SELECTOR && spent.length > 0 && inflows.size === 0)
@@ -1193,4 +1232,159 @@ function treasuryCheck(policy: Policy, env: Environment): Outcome {
   if (cap !== null && used + sold > cap)
     return { status: "fail", code: "PS_TREASURY_002", detail: `${used} sold in the last 24 hours + ${sold} now exceeds the daily cap of ${cap}.` };
   return { status: "pass", detail: cap === null ? `Sells ${sold} through an allowed venue (no daily cap).` : `Sells ${sold}; ${used + sold} of the ${cap} daily cap after this.` };
+}
+
+// ---------------------------------------------------------------- x402 payments (schema 1.9)
+
+export type PaymentMode = "payment" | "permit2_approval" | null;
+
+/** The loop-check fingerprints. A payment is keyed by its Permit2 nonce and by what it pays for. */
+export function loopKeys(intent: Intent): { calldataKey: string; intentKey: string } {
+  const pay = intent.x402_payment as unknown;
+  if (pay !== undefined) {
+    // Read leniently: a malformed payment is denied by the schema check, but its keys are still computed.
+    const o = typeof pay === "object" && pay !== null ? (pay as Record<string, unknown>) : {};
+    const s = (k: string) => (typeof o[k] === "string" ? (o[k] as string) : "");
+    return {
+      calldataKey: fingerprint(`x402|${s("nonce")}`),
+      intentKey: fingerprint(`${intent.agent_id}|x402|${s("merchant").toLowerCase()}|${s("resource").toLowerCase()}|${s("amount_out")}`),
+    };
+  }
+  return {
+    calldataKey: fingerprint(`${intent.to.toLowerCase()}|${intent.data.toLowerCase()}`),
+    intentKey: fingerprint(`${intent.agent_id}|${intent.to.toLowerCase()}|${selectorOf(intent.data) ?? "native"}|${intent.value_wei}`),
+  };
+}
+
+const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
+
+/** The first malformed field of a payment request, or null. A payment carries no value or calldata and names its spender as `to`. */
+function x402SchemaBad(intent: Intent): string | null {
+  const p = intent.x402_payment as unknown;
+  if (typeof p !== "object" || p === null || Array.isArray(p)) return "x402_payment";
+  const o = p as Record<string, unknown>;
+  const addr = (k: string) => typeof o[k] !== "string" || !ADDRESS.test(o[k] as string);
+  const uint = (k: string) => typeof o[k] !== "string" || !UINT.test(o[k] as string);
+  if (o.rail !== "tender") return "x402_payment.rail";
+  for (const k of ["permit2", "spender", "token"]) if (addr(k)) return `x402_payment.${k}`;
+  for (const k of ["amount", "nonce"]) if (uint(k)) return `x402_payment.${k}`;
+  if (typeof o.deadline !== "number" || !Number.isInteger(o.deadline)) return "x402_payment.deadline";
+  if (addr("merchant")) return "x402_payment.merchant";
+  for (const k of ["amount_out", "fee"]) if (uint(k)) return `x402_payment.${k}`;
+  if (typeof o.resource !== "string" || !BYTES32.test(o.resource)) return "x402_payment.resource";
+  if (addr("pay_with")) return "x402_payment.pay_with";
+  if (intent.value_wei !== "0" || intent.data !== "0x") return "x402_payment (a payment carries no value or calldata)";
+  if (intent.to.toLowerCase() !== (o.spender as string).toLowerCase()) return "to (must be the payment's spender)";
+  return null;
+}
+
+/** A token's checked price from the spend prices read before evaluation; null when there is none, it is stale or unavailable. */
+function priceOf(env: Environment, token: string): { price: bigint; decimals: number } | null {
+  const raw = env.spend_prices;
+  if (raw === undefined || raw === null) return null;
+  const sp = recordOf(raw, "spend_prices");
+  const age = env.now - intOf(sp.observed_at, "spend_prices.observed_at");
+  const prices = new Map<string, { price: bigint; decimals: number }>();
+  for (const x of listOf(sp.prices, "spend_prices.prices")) {
+    const o = recordOf(x, "spend_prices.prices");
+    const t = str(o.token, "prices.token").toLowerCase();
+    const price = amountOf(o.price_micros, "prices.price_micros");
+    const decimals = intOf(o.decimals, "prices.decimals");
+    if (decimals < 0 || decimals > 36) bad("prices.decimals must be between 0 and 36");
+    if (!prices.has(t)) prices.set(t, { price, decimals });
+  }
+  const missing = new Set(listOf(sp.unavailable, "spend_prices.unavailable").map((t) => str(t, "unavailable").toLowerCase()));
+  if (age > SPEND_INPUT_MAX_AGE || missing.has(token)) return null;
+  return prices.get(token) ?? null;
+}
+
+/**
+ * x402 payments. A payment is a Permit2 witness transfer the account signs: only to Tender's settlement contract,
+ * through the canonical Permit2, in a token the policy pays with, to an allowed merchant, with a fee and a deadline
+ * within the policy's maximums, and at most the per-payment maximum in USD (held for a person from the review line).
+ * With payments on, the account may also approve one of those tokens to Permit2 up to the allowance cap; any other
+ * call to Permit2 is refused, so every transfer through it needs a co-signed payment.
+ */
+function paymentCheck(policy: Policy, intent: Intent, env: Environment, selector: string | null): Outcome & { mode?: PaymentMode; usd?: bigint } {
+  const rules = policy.x402_payments;
+  const on = rules?.enabled === true;
+  const pay = intent.x402_payment;
+  const to = intent.to.toLowerCase();
+  if (pay === undefined) {
+    if (!on) return { status: "pass", detail: "Not an x402 payment." };
+    if (to === PERMIT2)
+      return { status: "fail", code: "PS_PAY_002", detail: "With x402 payments on, a call to Permit2 is refused: payments are signed witness transfers to the settlement contract, each co-signed." };
+    if (selector !== APPROVE_SELECTOR || addressArg(intent.data, 0) !== PERMIT2) return { status: "pass", detail: "Not an x402 payment." };
+    const tokens = rules!.tokens.map((a) => a.toLowerCase());
+    if (!tokens.includes(to)) return { status: "fail", code: "PS_PAY_003", detail: `${to} is not a token this policy pays with, so it may not be approved to Permit2.` };
+    const word = intent.data.toLowerCase().slice(74, 138);
+    if (!/^[0-9a-f]{64}$/.test(word)) return { status: "fail", code: "PS_PAY_008", detail: "The approval amount cannot be read." };
+    const amount = BigInt(`0x${word}`);
+    if (amount >= UNLIMITED) return { status: "fail", code: "PS_PAY_008", detail: `An unlimited approval of ${to} to Permit2 is refused.` };
+    const p = priceOf(env, to);
+    if (!p) return { status: "fail", code: "PS_PRICE_001", detail: `No reliable price for ${to}, so the Permit2 approval cannot be checked against the cap.` };
+    const usd = tokenUsdMicros(amount, p.price, p.decimals, true);
+    const cap = BigInt(rules!.max_allowance_usd_micros);
+    if (usd > cap) return { status: "fail", code: "PS_PAY_008", detail: `Approves ${formatUsd(usd)} of ${to} to Permit2, above the ${formatUsd(cap)} cap for x402 payments.` };
+    return {
+      status: "pass",
+      mode: "permit2_approval",
+      detail: `Approves ${amount} of ${to} (${formatUsd(usd)}) to Permit2 for x402 payments, within the ${formatUsd(cap)} cap; each payment is still co-signed on its own.`,
+    };
+  }
+  if (!on) return { status: "fail", code: "PS_PAY_001", detail: "x402 payments are not turned on for this policy." };
+  const r = rules!;
+  const spender = pay.spender.toLowerCase();
+  const permit2 = pay.permit2.toLowerCase();
+  if (permit2 !== PERMIT2 || spender !== TENDER_SETTLEMENT)
+    return {
+      status: "fail",
+      code: "PS_PAY_002",
+      detail: `The signature is for spender ${spender} through ${permit2}; a payment must go to Tender's settlement contract ${TENDER_SETTLEMENT} through Permit2 ${PERMIT2_ADDRESS}.`,
+    };
+  const token = pay.token.toLowerCase();
+  const payWith = pay.pay_with.toLowerCase();
+  if (token !== payWith) return { status: "fail", code: "PS_PAY_003", detail: `The permit is for ${token}, not ${payWith}, the token the agent pays with.` };
+  if (!r.tokens.some((a) => a.toLowerCase() === token)) return { status: "fail", code: "PS_PAY_003", detail: `${token} is not a token this policy pays with.` };
+  const merchant = pay.merchant.toLowerCase();
+  if (policy.contracts.denylist.some((a) => a.toLowerCase() === merchant))
+    return { status: "fail", code: "PS_POLICY_002", detail: `Merchant ${merchant} is on the explicit denylist.` };
+  if (env.deny_feed !== undefined && env.deny_feed.some((a) => a.toLowerCase() === merchant))
+    return { status: "fail", code: "PS_POLICY_003", detail: `Merchant ${merchant} is on an imported deny list.` };
+  if (r.merchants.length > 0 && !r.merchants.some((a) => a.toLowerCase() === merchant))
+    return { status: "fail", code: "PS_PAY_004", detail: `${merchant} is not on the policy's merchant list.` };
+  const fee = BigInt(pay.fee);
+  const maxFee = BigInt(r.max_fee_usd_micros);
+  if (fee > maxFee) return { status: "fail", code: "PS_PAY_005", detail: `Fee ${formatUsd(fee)} is above the ${formatUsd(maxFee)} maximum.` };
+  const left = pay.deadline - env.now;
+  if (left <= 0) return { status: "fail", code: "PS_PAY_006", detail: `The payment signature expired at ${pay.deadline} (now ${env.now}).` };
+  if (left > r.max_deadline_seconds)
+    return { status: "fail", code: "PS_PAY_006", detail: `The payment signature would stay valid for ${left}s; the policy allows at most ${r.max_deadline_seconds}s.` };
+  const p = priceOf(env, token);
+  if (!p) return { status: "fail", code: "PS_PRICE_001", detail: `No reliable price for ${token}, so the payment cannot be counted against the limits.` };
+  const usd = tokenUsdMicros(BigInt(pay.amount), p.price, p.decimals, true);
+  const max = BigInt(r.max_payment_usd_micros);
+  if (usd > max) return { status: "fail", code: "PS_PAY_007", detail: `${formatUsd(usd)} is above the ${formatUsd(max)} per-payment maximum.` };
+  const line = BigInt(r.review_above_usd_micros);
+  const what = `Pays ${merchant} ${pay.amount_out} USDG units for resource ${pay.resource.toLowerCase()} with at most ${pay.amount} of ${token} (${usd} USD micros), fee ${pay.fee} USDG units, ${left}s to the deadline.`;
+  if (usd >= line) return { status: "review", code: "PS_HUMAN_001", mode: "payment", usd, detail: `${what} ${formatUsd(usd)} meets the ${formatUsd(line)} line at which a payment is held for a person.` };
+  return { status: "pass", mode: "payment", usd, detail: what };
+}
+
+/** A payment's USD amount against the token spend rule's per-transaction cap (the hourly budget counts it too). */
+function paymentSpend(policy: Policy, usd: bigint): Outcome {
+  const rules = policy.token_spend;
+  if (!rules || !rules.enabled) return { status: "pass", detail: "The payment is counted in USD by the payment check." };
+  const cap = BigInt(rules.max_transaction_usd_micros);
+  if (usd > cap) return { status: "fail", code: "PS_BUDGET_001", detail: `Payment ${formatUsd(usd)} exceeds the per-transaction limit of ${formatUsd(cap)}.` };
+  return { status: "pass", detail: `Payment ${formatUsd(usd)} ≤ ${formatUsd(cap)}.` };
+}
+
+/** A payment never sends the project token: it would leave for the settlement contract, which is no allowed destination. */
+function paymentTreasury(policy: Policy, pay: X402Payment): Outcome {
+  const g = policy.treasury_guard;
+  if (!g || !g.enabled) return { status: "pass", detail: "No treasury guard on this policy." };
+  if (pay.token.toLowerCase() === g.project_token.toLowerCase())
+    return { status: "fail", code: "PS_TREASURY_001", detail: `The payment would send the project token to ${pay.spender.toLowerCase()}, which is not an allowed destination or sell venue.` };
+  return { status: "pass", detail: "The payment does not move the project token." };
 }

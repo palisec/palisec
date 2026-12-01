@@ -58,6 +58,11 @@ const NUMERIC: Record<string, { looserWhen: "higher" | "lower"; label: string }>
   "$.token_spend.max_closed_market_price_age_seconds": { looserWhen: "higher", label: "accepted stock-token price age for token spend while markets are closed" },
   "$.token_safety.max_report_age_seconds": { looserWhen: "higher", label: "accepted token safety report age" },
   "$.token_safety.watch_review_above_usd_micros": { looserWhen: "higher", label: "exposure at which a watched token is held for a person" },
+  "$.x402_payments.max_payment_usd_micros": { looserWhen: "higher", label: "largest x402 payment" },
+  "$.x402_payments.review_above_usd_micros": { looserWhen: "higher", label: "x402 payment held for a person from" },
+  "$.x402_payments.max_fee_usd_micros": { looserWhen: "higher", label: "largest x402 payment fee" },
+  "$.x402_payments.max_deadline_seconds": { looserWhen: "higher", label: "how long an x402 payment signature may stay valid" },
+  "$.x402_payments.max_allowance_usd_micros": { looserWhen: "higher", label: "largest Permit2 approval for x402 payments" },
 };
 
 /** Loss limits where 0 means "not used", the loosest value of all. */
@@ -73,6 +78,7 @@ const ADDRESS_SETS: Record<string, string> = {
   "$.treasury_guard.allowed_destinations": "allowed destination for the project token",
   "$.treasury_guard.allowed_sell_venues": "allowed sell venue for the project token",
   "$.token_safety.exempt_tokens": "token exempt from token safety reports",
+  "$.x402_payments.tokens": "token the account may pay x402 APIs with",
 };
 
 /** Booleans: the value that is stricter. */
@@ -90,6 +96,7 @@ const STRICT_BOOL: Record<string, { strict: boolean; label: string }> = {
   "$.treasury_guard.enabled": { strict: true, label: "treasury guard" },
   "$.treasury_guard.protect_liquidity": { strict: true, label: "liquidity protected" },
   "$.token_safety.enabled": { strict: true, label: "token safety reports" },
+  "$.x402_payments.enabled": { strict: false, label: "x402 payments" },
 };
 
 function numeric(path: string, from: unknown, to: unknown): PolicyChange {
@@ -306,6 +313,25 @@ function walk(path: string, a: unknown, b: unknown, out: PolicyChange[]) {
       const s = a as Record<string, unknown>;
       return void out.push({ path, kind: s.enabled === true ? "loosening" : "tightening", from: a, to: null, note: "token safety reports removed" });
     }
+  }
+  if (path === "$.x402_payments.merchants") {
+    // An empty list allows any merchant, the loosest value; otherwise each merchant added allows more.
+    if (!Array.isArray(a) || !Array.isArray(b)) return void out.push({ path, kind: "loosening", from: a ?? null, to: b ?? null, note: "x402 merchant list replaced" });
+    if (b.length === 0) return void out.push({ path, kind: "loosening", from: a, to: b, note: "x402 payments to any merchant" });
+    if (a.length === 0) return void out.push({ path, kind: "tightening", from: a, to: b, note: "x402 payments only to listed merchants" });
+    const x = new Set(a.map(lower));
+    const y = new Set(b.map(lower));
+    for (const v of y) if (!x.has(v)) out.push({ path, kind: "loosening", from: null, to: v, note: `x402 merchant added: ${String(v)}` });
+    for (const v of x) if (!y.has(v)) out.push({ path, kind: "tightening", from: v, to: null, note: `x402 merchant removed: ${String(v)}` });
+    return;
+  }
+  if (path === "$.x402_payments") {
+    // Switched off (or removed), the section allows nothing; switched on, it lets the agent pay.
+    const on = (v: unknown) => typeof v === "object" && v !== null && (v as Record<string, unknown>).enabled === true;
+    if (a === undefined && b && typeof b === "object")
+      return void out.push({ path, kind: on(b) ? "loosening" : "tightening", from: null, to: b, note: `x402 payments added (${on(b) ? "on" : "off"})` });
+    if (b === undefined && a && typeof a === "object")
+      return void out.push({ path, kind: "tightening", from: a, to: null, note: "x402 payments removed" });
   }
   if (path === "$.asset_safety.on_simulation_unavailable")
     return void out.push({ path, kind: b === "deny" ? "tightening" : "loosening", from: a, to: b, note: `no simulation: ${String(a)} to ${String(b)}` });

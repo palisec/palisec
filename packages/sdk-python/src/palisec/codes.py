@@ -47,6 +47,14 @@ REASON_CODES: dict[str, str] = {
     "PS_SAFE_003": "The timelock's minimum delay is shorter than the time left on the lock",
     "PS_SAFE_004": "Someone other than the timelock itself holds its admin role",
     "PS_SAFE_005": "The timelock's proposer, canceller or executor roles are not as required",
+    "PS_PAY_001": "x402 payments are not turned on for this policy",
+    "PS_PAY_002": "Not a payment to the known settlement contract through Permit2",
+    "PS_PAY_003": "Token not allowed for payments",
+    "PS_PAY_004": "Merchant not on the policy's merchant list",
+    "PS_PAY_005": "Payment fee above the policy maximum",
+    "PS_PAY_006": "Payment signature valid for too long, or already expired",
+    "PS_PAY_007": "Payment above the per-payment maximum",
+    "PS_PAY_008": "Permit2 approval unlimited or above the policy's cap",
 }
 
 #: Whether a client may retry the same request after the condition clears.
@@ -95,4 +103,12 @@ RETRYABLE: dict[str, bool] = {
     "PS_SAFE_003": False,
     "PS_SAFE_004": False,
     "PS_SAFE_005": False,
+    "PS_PAY_001": False,
+    "PS_PAY_002": False,
+    "PS_PAY_003": False,
+    "PS_PAY_004": False,
+    "PS_PAY_005": False,
+    "PS_PAY_006": False,
+    "PS_PAY_007": False,
+    "PS_PAY_008": False,
 }

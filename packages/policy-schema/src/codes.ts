@@ -56,6 +56,15 @@ export const REASON_CODES = {
   PS_SAFE_003: "The timelock's minimum delay is shorter than the time left on the lock",
   PS_SAFE_004: "Someone other than the timelock itself holds its admin role",
   PS_SAFE_005: "The timelock's proposer, canceller or executor roles are not as required",
+  // x402 payments (schema 1.9): a Permit2 witness transfer through Tender.
+  PS_PAY_001: "x402 payments are not turned on for this policy",
+  PS_PAY_002: "Not a payment to the known settlement contract through Permit2",
+  PS_PAY_003: "Token not allowed for payments",
+  PS_PAY_004: "Merchant not on the policy's merchant list",
+  PS_PAY_005: "Payment fee above the policy maximum",
+  PS_PAY_006: "Payment signature valid for too long, or already expired",
+  PS_PAY_007: "Payment above the per-payment maximum",
+  PS_PAY_008: "Permit2 approval unlimited or above the policy's cap",
 } as const;
 
 export type ReasonCode = keyof typeof REASON_CODES;
@@ -106,4 +115,12 @@ export const RETRYABLE: Record<ReasonCode, boolean> = {
   PS_SAFE_003: false,
   PS_SAFE_004: false,
   PS_SAFE_005: false,
+  PS_PAY_001: false,
+  PS_PAY_002: false,
+  PS_PAY_003: false,
+  PS_PAY_004: false,
+  PS_PAY_005: false,
+  PS_PAY_006: false,
+  PS_PAY_007: false,
+  PS_PAY_008: false,
 };

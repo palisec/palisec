@@ -80,7 +80,7 @@ fn worth(m: &[(String, BigUint)], prices: &[(String, BigUint, u32)], missing: &[
     Some(sum)
 }
 
-pub fn check(policy: &Value, intent: &Value, env: &Value, now: i64, selector: Option<&str>, value: &BigUint) -> Res<Asset> {
+pub fn check(policy: &Value, intent: &Value, env: &Value, now: i64, selector: Option<&str>, value: &BigUint, pay: Option<(String, BigUint)>) -> Res<Asset> {
     let rules = match policy.get("loss_limit") {
         Some(Value::Object(r)) => r,
         _ => return Ok(Pass("Loss limit is off for this policy.".into())),
@@ -182,7 +182,10 @@ pub fn check(policy: &Value, intent: &Value, env: &Value, now: i64, selector: Op
     let mut out: Vec<(String, BigUint)> = Vec::new();
     let mut inn: Vec<(String, BigUint)> = Vec::new();
     let mut approvals: Vec<(String, BigUint)> = Vec::new();
-    if selector.is_none() {
+    if let Some(p) = pay {
+        // A payment: at most the permit's amount of its token leaves the account.
+        out.push(p);
+    } else if selector.is_none() {
         if *value > zero {
             out.push((NATIVE_TOKEN.to_string(), value.clone()));
         }

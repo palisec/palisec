@@ -130,6 +130,14 @@ impl Run {
     }
 }
 
+fn asset_outcome(a: crate::asset::Asset) -> Outcome {
+    match a {
+        crate::asset::Asset::Pass(d) => Pass(d),
+        crate::asset::Asset::Fail(c, d) => Fail(c, d),
+        crate::asset::Asset::Review(c, d) => Review(c, d),
+    }
+}
+
 fn check(id: &str, label: &str, status: &str, detail: &str, enforcement: &str) -> Value {
     json!({ "id": id, "label": label, "status": status, "detail": detail, "enforcement": enforcement })
 }
@@ -137,7 +145,7 @@ fn check(id: &str, label: &str, status: &str, detail: &str, enforcement: &str) -
 const SWAP_OWNER: &str = "0xe318b52b";
 
 /// The address in 32-byte argument `i` of the calldata, lowercase, or None when it is not an address.
-fn address_arg(data: &str, i: usize) -> Option<String> {
+pub(crate) fn address_arg(data: &str, i: usize) -> Option<String> {
     let d = data.to_ascii_lowercase();
     let w = d.get(10 + 64 * i..74 + 64 * i)?;
     let hexd = |c: u8| c.is_ascii_digit() || (b'a'..=b'f').contains(&c);
@@ -304,18 +312,20 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     })?;
 
     r.run("schema", "Request schema", || {
-        let bad = if !is_address(from) {
-            Some("from")
+        let bad: Option<String> = if !is_address(from) {
+            Some("from".into())
         } else if !is_address(to) {
-            Some("to")
+            Some("to".into())
         } else if !is_uint(value_wei) {
-            Some("value_wei")
+            Some("value_wei".into())
         } else if !is_hex(data) {
-            Some("data")
+            Some("data".into())
         } else if (data.len() - 2) / 2 > MAX_CALLDATA_BYTES {
-            Some("data (too long)")
+            Some("data (too long)".into())
         } else if request_id.is_empty() {
-            Some("request_id")
+            Some("request_id".into())
+        } else if intent.get("x402_payment").is_some() {
+            crate::x402::schema_bad(intent)
         } else {
             None
         };
@@ -472,10 +482,30 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
         Ok(Pass(format!("{name} is a configuration change the policy allows ({}).", kinds.join(", "))))
     })?;
 
+    // x402 payments: a payment signature, or the one capped Permit2 approval payments need, is decided by the payment
+    // rules; neither needs an allowlist entry.
+    let mut pay_mode: Option<crate::x402::Mode> = None;
+    let mut pay_usd = BigUint::default();
+    r.run("payment", "x402 payment (Permit2 witness transfer through Tender)", || {
+        let (out, mode, u) = crate::x402::check(policy, intent, env, now, selector.as_deref(), data)?;
+        pay_mode = mode;
+        pay_usd = u;
+        Ok(asset_outcome(out))
+    })?;
+    let paying = pay_mode == Some(crate::x402::Mode::Payment);
+    let approving = pay_mode == Some(crate::x402::Mode::Permit2Approval);
+    let skip = if approving { Some(crate::x402::PERMIT2) } else { None };
+
     let entry = find_entry(policy, &to_lower)?;
     let require_code = entry.and_then(|e| e.get("require_verified_code")).and_then(Value::as_bool).unwrap_or(false);
 
     r.run("target", "Target contract allowlist", || {
+        if paying {
+            return Ok(Pass("An x402 payment signature, not a call; the payment rules decide it.".into()));
+        }
+        if approving {
+            return Ok(Pass("A capped Permit2 approval for x402 payments; no allowlist entry is needed.".into()));
+        }
         if bound_swap {
             return Ok(Pass("The account's own owner swap to a checked timelock; no allowlist entry is needed.".into()));
         }
@@ -489,6 +519,12 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     })?;
 
     r.run("method", "Function selector", || {
+        if paying {
+            return Ok(Pass("A payment signature carries no calldata.".into()));
+        }
+        if approving {
+            return Ok(Pass("approve to Permit2, within the x402 allowance cap.".into()));
+        }
         let Some(sel) = &selector else {
             return Ok(Pass("Native transfer (no calldata).".into()));
         };
@@ -534,6 +570,9 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     })?;
 
     r.run("fee", "Fee estimate", || {
+        if paying {
+            return Ok(Pass("A payment signature: Tender's relayer pays the gas; the account pays no ETH.".into()));
+        }
         let Some(f) = fee_estimate.filter(|f| is_uint(f)) else {
             return Ok(Fail("PS_FEE_001", "Fee estimate unavailable. An unknown fee is never treated as zero.".into()));
         };
@@ -546,6 +585,10 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     })?;
 
     r.run("price", "Price freshness", || {
+        if paying {
+            usd = pay_usd.clone();
+            return Ok(Pass(format!("Exposure: {} (the payment, priced by the payment check).", format_usd(&usd))));
+        }
         let Some((price, observed_at)) = eth_usd else {
             return Ok(Fail("PS_STATE_001", "No price available. USD limits cannot be enforced, so the request fails closed.".into()));
         };
@@ -559,7 +602,10 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     })?;
 
     r.run("spend", "Token spend (simulated outflows and open allowances, in USD)", || {
-        let (outcome, add) = crate::spend::check(policy, env, now, selector.as_deref(), &value, &usd)?;
+        if paying {
+            return Ok(asset_outcome(crate::x402::spend(policy, &usd)));
+        }
+        let (outcome, add) = crate::spend::check(policy, env, now, selector.as_deref(), &value, &usd, skip)?;
         usd += add;
         Ok(match outcome {
             crate::asset::Asset::Pass(d) => Pass(d),
@@ -604,8 +650,7 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
         Ok(Pass(format!("{open} of {max} pending slots in use.")))
     })?;
 
-    let calldata_key = fingerprint(&format!("{}|{}", to_lower, lower(data)));
-    let intent_key = fingerprint(&format!("{}|{}|{}|{}", agent_id, to_lower, selector.as_deref().unwrap_or("native"), value_wei));
+    let (calldata_key, intent_key) = crate::x402::loop_keys(intent, agent_id, &to_lower, data, selector.as_deref(), value_wei);
 
     r.run("loop", "Repeated calldata and intent", || {
         if let Some(c) = calldata_seen.get(&calldata_key) {
@@ -626,7 +671,10 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     })?;
 
     r.run("asset", "Asset safety (simulated balance changes, sell leg, tax, approvals)", || {
-        Ok(match crate::asset::check(policy, intent, env, now, selector.as_deref())? {
+        if paying && p.get("asset_safety").and_then(|a| a.get("enabled")) == Some(&Value::Bool(true)) {
+            return Ok(Pass("A payment signature: no transaction to simulate; the payment check bounds what can leave the account.".into()));
+        }
+        Ok(match crate::asset::check(policy, intent, env, now, selector.as_deref(), skip)? {
             crate::asset::Asset::Pass(d) => Pass(d),
             crate::asset::Asset::Fail(c, d) => Fail(c, d),
             crate::asset::Asset::Review(c, d) => Review(c, d),
@@ -634,6 +682,9 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     })?;
 
     r.run("treasury", "Treasury guard (project-token destinations, daily sell cap, approvals, liquidity)", || {
+        if paying {
+            return Ok(asset_outcome(crate::x402::treasury(policy, intent)));
+        }
         Ok(match crate::treasury::check(policy, env, now)? {
             crate::asset::Asset::Pass(d) => Pass(d),
             crate::asset::Asset::Fail(c, d) => Fail(c, d),
@@ -650,7 +701,8 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     })?;
 
     r.run("loss", "Loss limit (account value against the window's peak)", || {
-        Ok(match crate::loss::check(policy, intent, env, now, selector.as_deref(), &value)? {
+        let pay = if paying { crate::x402::outflow(intent) } else { None };
+        Ok(match crate::loss::check(policy, intent, env, now, selector.as_deref(), &value, pay)? {
             crate::asset::Asset::Pass(d) => Pass(d),
             crate::asset::Asset::Fail(c, d) => Fail(c, d),
             crate::asset::Asset::Review(c, d) => Review(c, d),
@@ -658,6 +710,9 @@ pub fn evaluate(policy: &Value, intent: &Value, state: &Value, env: &Value) -> R
     })?;
 
     r.run("token_safety", "Token safety (QProof reports for tokens acquired or approved)", || {
+        if paying && p.get("token_safety").and_then(|t| t.get("enabled")) == Some(&Value::Bool(true)) {
+            return Ok(Pass("A payment acquires and approves no token.".into()));
+        }
         Ok(match crate::token_safety::check(policy, intent, env, now, selector.as_deref(), &usd)? {
             crate::asset::Asset::Pass(d) => Pass(d),
             crate::asset::Asset::Fail(c, d) => Fail(c, d),

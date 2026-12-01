@@ -7,7 +7,7 @@ export type Hex = `0x${string}`;
 
 /** The version new policies are written in. 1.0 documents stay valid; 1.1 adds `asset_safety`. */
 export const SCHEMA_VERSION = "1.1" as const;
-export const SCHEMA_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"] as const;
+export const SCHEMA_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9"] as const;
 export type SchemaVersion = (typeof SCHEMA_VERSIONS)[number];
 
 /** Native ETH in balance changes and declared intent (the common 0xEeee… convention), lowercase. */
@@ -184,6 +184,58 @@ export interface TokenSafety {
   fetch: "cached" | "paid";
   /** Tokens never checked (for example WETH or a stablecoin the agent trades against). At most 20. */
   exempt_tokens: Address[];
+}
+
+/** Tender's settlement contract on Robinhood Chain: the only spender a payment signature may name (schema 1.9). */
+export const TENDER_SETTLEMENT = "0x7a93fe8c092b1929d6ffe5085b3619b9071b97c4" as const;
+/** The canonical Permit2 contract, the EIP-712 verifying contract of every payment signature. */
+export const PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3" as const;
+
+/**
+ * x402 payments (schema 1.9): the agent pays x402 APIs from the account through Tender's tender-swap scheme. Each
+ * payment is a Permit2 witness transfer the account signs (ERC-1271); Palisec co-signs it only after these rules and
+ * the account's spending limits pass. Off by default; turning it on or widening it is a loosening.
+ */
+export interface X402Payments {
+  enabled: boolean;
+  /** The payment rail: Tender's tender-swap scheme, settled by TENDER_SETTLEMENT. */
+  rail: "tender";
+  /** Tokens the account may pay with. At most 8. */
+  tokens: Address[];
+  /** Merchants (payTo) the account may pay. Empty: any merchant. At most 64. */
+  merchants: Address[];
+  /** Largest payment, priced in USD: the most the signature lets leave the account, fee included. */
+  max_payment_usd_micros: UintString;
+  /** A payment at or above this is held for a person ("0": every payment). */
+  review_above_usd_micros: UintString;
+  /** Largest fee in one payment. Tender's fee is in USDG (6 decimals), counted at $1. */
+  max_fee_usd_micros: UintString;
+  /** A payment signature may stay valid for at most this long, seconds. */
+  max_deadline_seconds: number;
+  /** The most the account may leave approved to Permit2 per token, priced in USD. Never unlimited. */
+  max_allowance_usd_micros: UintString;
+}
+
+/** A decoded Permit2 witness-transfer signature the agent asks the co-signer to sign (schema 1.9). */
+export interface X402Payment {
+  rail: "tender";
+  /** The EIP-712 verifying contract the signature is for. */
+  permit2: Address;
+  /** The permit's spender. */
+  spender: Address;
+  /** The permit's token and amount: the most that can leave the account. */
+  token: Address;
+  amount: UintString;
+  nonce: UintString;
+  /** The permit's deadline, unix seconds. */
+  deadline: number;
+  /** The witness: who is paid, what they receive (USDG), Tender's fee (USDG) and the resource paid for. */
+  merchant: Address;
+  amount_out: UintString;
+  fee: UintString;
+  resource: Hex;
+  /** The token the agent says it pays with. */
+  pay_with: Address;
 }
 
 /** One token's QProof report as the server read it before evaluation (schema 1.8). */
@@ -370,6 +422,8 @@ export interface Policy {
   control_binding?: ControlBinding;
   /** Schema 1.8. Absent means off. */
   token_safety?: TokenSafety;
+  /** Schema 1.9. Absent means off. */
+  x402_payments?: X402Payments;
 }
 
 /** A proposed action from an agent. Typed intent, never free text. */
@@ -385,6 +439,8 @@ export interface Intent {
   deadline: number;
   /** Declared asset movement, checked against the simulation when asset safety is on. */
   asset_intent?: AssetIntent;
+  /** x402 payments: a signature for a Permit2 witness transfer, not a transaction. `to` is the spender, `data` "0x". */
+  x402_payment?: X402Payment;
 }
 
 /** Inputs that come from outside the request. Each may be unavailable. */

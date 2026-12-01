@@ -36,7 +36,7 @@ fn allowance_list(v: Option<&Value>, what: &str) -> Res<Vec<Allowance>> {
 }
 
 /// Returns the outcome and the USD micros this check adds to the exposure. `base` is value + fee.
-pub fn check(policy: &Value, env: &Value, now: i64, selector: Option<&str>, value: &BigUint, base: &BigUint) -> Res<(Asset, BigUint)> {
+pub fn check(policy: &Value, env: &Value, now: i64, selector: Option<&str>, value: &BigUint, base: &BigUint, skip_spender: Option<&str>) -> Res<(Asset, BigUint)> {
     let zero = BigUint::default();
     let rules = match policy.get("token_spend") {
         Some(Value::Object(r)) if r.get("enabled") == Some(&Value::Bool(true)) => r,
@@ -74,7 +74,8 @@ pub fn check(policy: &Value, env: &Value, now: i64, selector: Option<&str>, valu
         v => allowance_list(v, "allowances_after")?,
     };
     let mut open: Vec<Allowance> = Vec::new();
-    for a in source {
+    // The capped Permit2 approval for x402 payments is not counted: nothing moves through it without a co-signed payment.
+    for a in source.into_iter().filter(|a| Some(a.spender.as_str()) != skip_spender) {
         match open.iter_mut().find(|x| x.token == a.token && x.spender == a.spender) {
             Some(x) => x.amount = a.amount,
             None => open.push(a),

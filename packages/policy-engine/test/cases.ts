@@ -2,7 +2,7 @@
  * Seeded generators for parity testing. The same seed always yields the same case, so fixtures
  * can be regenerated and checked, and a failing fuzz case can be reproduced from its seed.
  */
-import { EXAMPLE_POLICY, fingerprint, selectorOf, validatePolicy } from "@palisec/policy-schema";
+import { EXAMPLE_POLICY, loopKeys, selectorOf, validatePolicy, type Intent } from "@palisec/policy-schema";
 
 export type Rng = () => number;
 
@@ -344,8 +344,30 @@ function policyFor(r: Rng): unknown {
     p.schema_version = chance(r, 0.96) ? "1.8" : "1.7";
     p.token_safety = tokenSafety(r);
   }
+  if (chance(r, 0.2)) {
+    p.schema_version = chance(r, 0.96) ? "1.9" : "1.8";
+    p.x402_payments = x402Section(r, pick(r, TOKENS.slice(1)));
+  }
   if (chance(r, 0.06)) return mutatePolicy(r, p, int(r, 1, 3));
   return p;
+}
+
+const SETTLEMENT = "0x7A93fE8C092b1929d6FFe5085b3619B9071b97C4";
+const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+const MERCHANT = "0x9999999999999999999999999999999999999999";
+
+function x402Section(r: Rng, token: string): Record<string, unknown> {
+  return {
+    enabled: chance(r, 0.85),
+    rail: "tender",
+    tokens: chance(r, 0.8) ? [token] : [token, pick(r, TOKENS.slice(1))],
+    merchants: chance(r, 0.5) ? [] : [MERCHANT],
+    max_payment_usd_micros: pick(r, ["9".repeat(30), "1000", "20000", "5000000"]),
+    review_above_usd_micros: pick(r, ["9".repeat(30), "9".repeat(30), "0", "15000"]),
+    max_fee_usd_micros: pick(r, ["100000", "100000", "1000"]),
+    max_deadline_seconds: pick(r, [300, 300, 60, 3600]),
+    max_allowance_usd_micros: pick(r, ["9".repeat(30), "1000", "50000000"]),
+  };
 }
 
 export function evalCase(seed: number): EvalCase {
@@ -509,10 +531,58 @@ export function evalCase(seed: number): EvalCase {
         };
         if (p.treasury_guard && chance(r, 0.7)) Object.assign(p.treasury_guard, { enabled: true, locked_until: now + int(r, 1000, 30 * 86400) });
       }
+      if (chance(r, 0.15)) {
+        // x402 payments: a Permit2 witness transfer through Tender, or the capped Permit2 approval; one fact may be off.
+        const token = pick(r, TOKENS.slice(1));
+        p.schema_version = "1.9";
+        p.x402_payments = { ...x402Section(r, token), enabled: true };
+        p.contracts.denylist = [];
+        env.spend_prices = {
+          observed_at: now - int(r, 0, 60),
+          prices: TOKENS.map((t) => ({ token: t, price_micros: pick(r, ["1000000", "3200000000"]), decimals: pick(r, [6, 18]) })),
+          unavailable: chance(r, 0.9) ? [] : [pick(r, TOKENS)],
+        };
+        const off = int(r, 0, 14);
+        if (chance(r, 0.7)) {
+          const pay: Record<string, unknown> = {
+            rail: "tender", permit2: PERMIT2, spender: SETTLEMENT, token, amount: pick(r, ["12000", "5000000", digits(r, int(r, 1, 24))]),
+            nonce: digits(r, int(r, 1, 30)), deadline: now + pick(r, [120, 120, 299]), merchant: MERCHANT, amount_out: "10000",
+            fee: pick(r, ["2000", "2000", "100001"]), resource: `0x${"ab".repeat(32)}`, pay_with: token,
+          };
+          if (off === 0) pay.spender = POOL[0];
+          if (off === 1) pay.permit2 = POOL[1];
+          if (off === 2) pay.token = pick(r, TOKENS.slice(1));
+          if (off === 3) pay.pay_with = pick(r, TOKENS.slice(1));
+          if (off === 4) pay.merchant = POOL[4];
+          if (off === 5) pay.deadline = now + pick(r, [301, 3601, 0, -5]);
+          if (off === 6) p.x402_payments.enabled = false;
+          if (off === 7) pay.resource = pick(r, ["0xab", 7, null]);
+          if (off === 8) env.spend_prices = null;
+          if (off === 9) env.deny_feed = [MERCHANT];
+          if (off === 10) p.contracts.denylist = [MERCHANT];
+          if (off === 11) delete pay.nonce;
+          intent.to = off === 12 ? POOL[2] : pay.spender;
+          intent.value_wei = off === 13 ? "5" : "0";
+          intent.data = "0x";
+          intent.deadline = now + 120;
+          intent.x402_payment = pay;
+        } else {
+          const word = (v: string) => v.padStart(64, "0");
+          intent.to = off === 0 ? PERMIT2 : off === 1 ? pick(r, TOKENS.slice(1)) : token;
+          intent.value_wei = "0";
+          const amount = pick(r, ["f4240", "2faf080", "1" + "0".repeat(32), "f".repeat(64), ""]);
+          intent.data = `0x095ea7b3${word((off === 2 ? POOL[0]! : PERMIT2).slice(2).toLowerCase())}${amount ? word(amount) : ""}`;
+          if (off === 3) p.x402_payments.enabled = false;
+          if (sim && chance(r, 0.8)) {
+            const a = { token: intent.to, spender: PERMIT2, amount: "1000000" };
+            Object.assign(sim, { observed_at: now - 1, reverted: false, outflows: [], inflows: [], approvals: [a], allowances_after: [a] });
+          }
+        }
+      }
     }
   }
-  const calldataKey = fingerprint(`${(intent.to as string).toLowerCase()}|${(intent.data as string).toLowerCase()}`);
-  const intentKey = fingerprint(`${agent}|${(intent.to as string).toLowerCase()}|${selectorOf(intent.data as string) ?? "native"}|${intent.value_wei as string}`);
+  // The same keys the engines use (a payment is keyed by its nonce and what it pays for).
+  const { calldataKey, intentKey } = loopKeys(intent as unknown as Intent);
   const state = {
     reservations: Array.from({ length: int(r, 0, 7) }, (_, i) => {
       const created = now - int(r, 0, 5000);

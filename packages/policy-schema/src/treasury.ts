@@ -4,7 +4,8 @@ import type { Policy } from "./types";
 /**
  * Treasury guard lock (schema 1.6). While the version that decides today has a treasury guard locked
  * until a later time, no change may loosen that section: not through the API, the console or a holder
- * vote. Such a change is rejected with PS_TREASURY_005, never queued behind the loosening delay.
+ * vote. Such a change is rejected with PS_TREASURY_005, never queued behind the loosening delay. Turning x402 payments on,
+ * or widening them, is held to the same lock: payments could otherwise move value the lock was set to keep.
  * Tightening (a lower cap, fewer destinations, a later lock) applies at once. Returns the loosening
  * changes that break the lock, or null when the change may go ahead.
  */
@@ -13,7 +14,7 @@ export function treasuryLockViolation(before: Policy | null, after: Policy | nul
   if (!before || !g || g.enabled !== true || !(g.locked_until > now)) return null;
   if (!after) return [{ path: "$.treasury_guard", kind: "loosening", from: g, to: null, note: "treasury guard removed" }];
   const bad = classifyPolicyChange(before, after).changes.filter(
-    (c) => c.kind === "loosening" && (c.path === "$" || c.path.startsWith("$.treasury_guard")),
+    (c) => c.kind === "loosening" && (c.path === "$" || c.path.startsWith("$.treasury_guard") || c.path.startsWith("$.x402_payments")),
   );
   return bad.length ? bad : null;
 }
