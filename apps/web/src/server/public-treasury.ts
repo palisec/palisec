@@ -1,6 +1,6 @@
 import "server-only";
 import { REASON_CODES, treasuryCap, type Policy, type TreasuryGuard } from "@palisec/policy-schema";
-import { createPublicClient, erc20Abi, getAddress, isAddress, parseAbi, type Address } from "viem";
+import { createPublicClient, erc20Abi, getAddress, isAddress, keccak256, parseAbi, type Address } from "viem";
 import { readAccount, REGISTRY_ADDRESSES, type ReceiptJson } from "policy-enforced-accounts";
 import { NETWORKS } from "@/lib/networks";
 import { chainTransport } from "./config";
@@ -9,6 +9,7 @@ import { HttpError, logEvent } from "./http";
 import { describeAction } from "./public-data";
 import { signReceipt } from "./peaa";
 import { palisecSigner } from "./smart-accounts";
+import { TIMELOCK_RUNTIME_HASH } from "@/lib/timelock";
 
 /**
  * The public page of a protected agent's treasury: the rules and the lock read from the policy that decides
@@ -27,7 +28,8 @@ export type RecoveryState = "team_key" | "timelock" | "contract" | "not_enforced
 export interface RecoveryOwner {
   /** fully bound: the only way past Palisec is a timelock whose delay outlasts the lock. */
   state: RecoveryState;
-  owners: { address: string; role: "palisec" | "key" | "contract"; min_delay_seconds: number | null }[];
+  /** checked: a timelock with the known TimelockController code that Palisec checked and saw put in place (owner swap recorded). */
+  owners: { address: string; role: "palisec" | "key" | "contract"; min_delay_seconds: number | null; checked: boolean }[];
   threshold: number | null;
   explanation: string;
 }
@@ -71,6 +73,14 @@ async function guardedPolicy(account: string) {
   return r ? { policyId: String(r.policy_id), version: Number(r.version), document: r.document as Policy } : null;
 }
 
+/** Palisec decided, co-signed and saw executed the owner swap that put this timelock in place on this account. */
+async function swapRecorded(account: string, timelock: string): Promise<boolean> {
+  const [r] = await db()`
+    SELECT 1 AS ok FROM operations WHERE lower(account) = ${account.toLowerCase()} AND request_id LIKE 'owner_swap_%' AND decision = 'ALLOW'
+      AND execution_success = true AND lower(right(data, 40)) = ${timelock.toLowerCase().slice(2)} LIMIT 1`;
+  return Boolean(r);
+}
+
 /**
  * Who could sign without Palisec. A Palisec account is a Safe with three owners and a threshold of two: the
  * agent's key, the Palisec co-signer and a recovery owner. The two non-Palisec owners together can sign
@@ -87,11 +97,11 @@ export async function recoveryOwner(account: Address, lockedUntil: number, chain
     ]);
     const rows = await Promise.all(
       owners.map(async (o) => {
-        if (o.toLowerCase() === cosigner) return { address: getAddress(o), role: "palisec" as const, min_delay_seconds: null };
+        if (o.toLowerCase() === cosigner) return { address: getAddress(o), role: "palisec" as const, min_delay_seconds: null, checked: false };
         const code = await client.getCode({ address: o });
-        if (!code || code === "0x") return { address: getAddress(o), role: "key" as const, min_delay_seconds: null };
+        if (!code || code === "0x") return { address: getAddress(o), role: "key" as const, min_delay_seconds: null, checked: false };
         const delay = await client.readContract({ address: o, abi: TIMELOCK, functionName: "getMinDelay" }).then(Number).catch(() => null);
-        return { address: getAddress(o), role: "contract" as const, min_delay_seconds: delay };
+        return { address: getAddress(o), role: "contract" as const, min_delay_seconds: delay, checked: keccak256(code) === TIMELOCK_RUNTIME_HASH && (await swapRecorded(account, o)) };
       }),
     );
     const t = Number(threshold);

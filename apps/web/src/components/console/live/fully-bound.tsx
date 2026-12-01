@@ -15,7 +15,7 @@ interface Binding {
   locked_until: number | null;
   seconds_left: number;
   suggested_delay_seconds: number;
-  recovery: { state: string; explanation: string; threshold: number | null; owners: { address: Address; role: "palisec" | "key" | "contract"; min_delay_seconds: number | null }[] };
+  recovery: { state: string; explanation: string; threshold: number | null; owners: { address: Address; role: "palisec" | "key" | "contract"; min_delay_seconds: number | null; checked: boolean }[] };
   timelock: { version: string; creation_code: Hex };
 }
 interface SwapAnswer {

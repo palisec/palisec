@@ -72,7 +72,7 @@ async function TreasuryBody({ params }: { params: Promise<{ account: string }> }
           <div className={`space-y-4 rounded-[0.875rem] border p-6 ${bound ? "border-allow/40" : warn ? "border-deny/50 bg-deny/[0.06]" : "border-review/50"}`} role={warn ? "alert" : undefined}>
             <Result kind={bound ? "allowed" : warn ? "blocked" : "held"}>{RECOVERY_TITLE[t.recovery.state]}</Result>
             <p className="t-body">{t.recovery.explanation}</p>
-            {bound ? (
+            {bound && t.recovery.owners.some((o) => o.checked) ? (
               <p className="t-body text-dim">
                 What fully bound means: every transaction needs two of the three owners. The agent&apos;s key cannot move funds alone, Palisec&apos;s co-signer signs only what the policy allows, and the third owner is a timelock: anything it does must be proposed in public and waits out its delay, longer than the lock, before it can run. Nobody holds the timelock&apos;s admin role, so that delay cannot be shortened in secret.
               </p>

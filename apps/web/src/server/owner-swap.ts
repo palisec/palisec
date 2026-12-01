@@ -177,6 +177,9 @@ export async function requestOwnerSwap(m: MemberContext, chainId: number, raw: s
   if (!isAddress(raw, { strict: false })) throw new BadRequest("address must be a 20-byte hex address");
   const account = getAddress(raw);
   const oldOwner = parse(body.old_owner, "old_owner");
+  // Only the owner being replaced asks: it signs the Safe transaction too, and becomes the timelock's only proposer.
+  if (oldOwner.toLowerCase() !== m.user.address.toLowerCase())
+    throw new HttpError(403, "PS_AUTH_001", "Sign in with the owner being replaced (the recovery owner's wallet) to make the account fully bound.");
   const newOwner = parse(body.new_owner, "new_owner");
   const deployTx = typeof body.timelock_deploy_tx === "string" && isHash(body.timelock_deploy_tx) ? (body.timelock_deploy_tx as Hex) : null;
   const c = client(chainId);
