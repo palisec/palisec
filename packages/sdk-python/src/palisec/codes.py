@@ -43,6 +43,10 @@ REASON_CODES: dict[str, str] = {
     "PS_TOKEN_001": "Token rated danger or not sellable by its safety report",
     "PS_TOKEN_002": "No complete, current safety report for the token",
     "PS_TOKEN_003": "Token on watch in its safety report",
+    "PS_SAFE_002": "The new owner is not the known TimelockController",
+    "PS_SAFE_003": "The timelock's minimum delay is shorter than the time left on the lock",
+    "PS_SAFE_004": "Someone other than the timelock itself holds its admin role",
+    "PS_SAFE_005": "The timelock's proposer, canceller or executor roles are not as required",
 }
 
 #: Whether a client may retry the same request after the condition clears.
@@ -87,4 +91,8 @@ RETRYABLE: dict[str, bool] = {
     "PS_TOKEN_001": False,
     "PS_TOKEN_002": True,
     "PS_TOKEN_003": False,
+    "PS_SAFE_002": False,
+    "PS_SAFE_003": False,
+    "PS_SAFE_004": False,
+    "PS_SAFE_005": False,
 }
