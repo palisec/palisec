@@ -1,0 +1,60 @@
+{
+  "network": "Robinhood Chain mainnet",
+  "where": "https://palisec.tech",
+  "run_at": "2026-12-01T17:51:57Z",
+  "account": "0x723E34aa07955A23C224Bcd47bF2FB1D1e54C529",
+  "recovery_owner": "0xa488479Ed27551eE3553509ddAc917AB0610CFDD",
+  "agent_signer": "0x3F6f31065A01185812F370F55a7303A2d76B06a4",
+  "cosigner": "0x628FdA166280b9E2C5E5FBD89fDDDaCe626d8ec7",
+  "locked_until": 1797357114,
+  "fund": {
+    "at": "2026-12-01T17:51:37Z",
+    "tx": "https://robinhoodchain.blockscout.com/tx/0xcf03af6b12b8c3ce8da57ca9498654b288b005e11cc76591c4e8246a7a28b82b",
+    "amount_eth": "0.0003"
+  },
+  "safe": {
+    "at": "2026-12-01T17:51:48Z",
+    "tx": "https://robinhoodchain.blockscout.com/tx/0x624bd23d38d025d2117512f9f347b50ce2bd2ade3b2412ef2278a6918272027b"
+  },
+  "before": {
+    "at": "2026-12-01T17:51:57Z",
+    "status": 200,
+    "state": "team_key",
+    "explanation": "The agent's key and the recovery owner's key are both ordinary keys, and together they can sign without Palisec."
+  },
+  "bad": {
+    "at": "2026-12-01T17:56:48Z",
+    "timelock": "0xD7f78dAA71eA428C9497Fed3960af902e04d9136",
+    "deploy_tx": "https://robinhoodchain.blockscout.com/tx/0x51189d549b935492c348c0c06abac30e48a40aba0645a6ff92094b6519d48ec3",
+    "operation_id": "3bf006ee-da10-4e63-98a3-55a5e5f9c540",
+    "decision": "DENY",
+    "reason_code": "PS_SAFE_004",
+    "message": "0xa488479ed27551ee3553509ddac917ab0610cfdd holds the timelock's admin role and could grant roles at any time.",
+    "signed": false
+  },
+  "timelock": {
+    "at": "2026-12-01T17:56:55Z",
+    "address": "0xe3582578DbDbE7006DfcCff551B3193AD1baF908",
+    "delay_seconds": 1814104,
+    "deploy_tx": "https://robinhoodchain.blockscout.com/tx/0xdf194fd38051a88ca67752f82375225527b520aafa2fea7c3232572cfc6999db"
+  },
+  "swap": {
+    "at": "2026-12-01T17:57:05Z",
+    "operation_id": "09abb2b5-5460-45e9-8198-c5304a495ccd",
+    "decision": "ALLOW",
+    "tx": "https://robinhoodchain.blockscout.com/tx/0xc7471d4dec181b44c66f3c6f6a59496ada887721b7ea0a1c0baa1ff8cc3a3a5e",
+    "owners": [
+      "0x3F6f31065A01185812F370F55a7303A2d76B06a4",
+      "0x628FdA166280b9E2C5E5FBD89fDDDaCe626d8ec7",
+      "0xe3582578DbDbE7006DfcCff551B3193AD1baF908"
+    ],
+    "status_after": "timelock"
+  },
+  "after": {
+    "at": "2026-12-01T17:57:09Z",
+    "status": 200,
+    "state": "timelock",
+    "explanation": "Fully bound: the only way to sign without Palisec goes through a timelock (0xe3582578DbDbE7006DfcCff551B3193AD1baF908) whose 21-day delay outlasts the lock, so any attempt is public on chain long before it can run."
+  },
+  "gas_spent_eth": "0.000088513034028"
+}

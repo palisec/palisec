@@ -161,6 +161,10 @@ export default function TreasuryGuardDocsPage() {
         <li>Check the account&apos;s public page: it should say <em>Fully bound</em>. From then on, anything the team wants to do without Palisec must first be scheduled through the timelock, in public, and waits out the delay.</li>
       </ol>
       <p>Recovery still works: the team can use the timelock to replace a lost agent key, only slowly and in the open.</p>
+      <p>
+        The flow run end to end on a fresh demo account on mainnet, with a refused timelock, decision IDs and transactions:{" "}
+        <Link href="/proof/fully-bound">fully bound proof</Link>.
+      </p>
     </DocArticle>
   );
 }
