@@ -7,7 +7,7 @@ import { DocArticle } from "@/components/doc";
 export const metadata: Metadata = {
   title: "Token safety",
   description:
-    "An agent cannot buy or approve a token that QHooks QProof rates danger or not sellable. Missing, partial, stale or old reports are never clear; tokens on watch follow the policy. Selling a token the account already holds is never blocked.",
+    "An agent cannot buy or approve a token that QHooks QProof rates danger or not sellable. Missing, partial or too old reports are never clear; tokens on watch follow the policy. Selling a token the account already holds is never blocked.",
   alternates: { canonical: "/docs/token-safety" },
   openGraph: pageOpenGraph("/docs/token-safety"),
 };
@@ -19,7 +19,7 @@ const RULE = `"schema_version": "1.8",
   "on_incomplete": "deny",                 // or "review": hold for a person; never allow
   "on_watch": "review",                    // "allow" | "review" | "deny"
   "watch_review_above_usd_micros": "50000000",  // review a watched token from $50 of exposure ("0": always)
-  "max_report_age_seconds": 3600,
+  "max_report_age_seconds": 21600,           // 6 hours; the policy's age decides, not QHooks' stale flag
   "fetch": "cached",                       // or "paid": see below
   "exempt_tokens": ["0x…WETH", "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"]   // tokens the agent trades against (USDG)
 }`;
@@ -39,7 +39,7 @@ export default function TokenSafetyDocsPage() {
       <CodeBlock code={RULE} />
       <ul>
         <li><strong>Denied (<code>PS_TOKEN_001</code>):</strong> the report rates the token <em>danger</em>, or QProof&apos;s sell simulation could not sell it (<code>keyNumbers.sellable</code> is false). A danger rating is denied even when the report is old.</li>
-        <li><strong>Not safe yet (<code>PS_TOKEN_002</code>, deny or hold per <code>on_incomplete</code>, retryable):</strong> no report, a token QHooks has not checked, a report with a required check missing, a report QHooks marks stale, one checked longer ago than <code>max_report_age_seconds</code>, or QHooks down, slow or returning something malformed. A missing, partial or unknown report never counts as clear.</li>
+        <li><strong>Not safe yet (<code>PS_TOKEN_002</code>, deny or hold per <code>on_incomplete</code>, retryable):</strong> no report, a token QHooks has not checked, a report with a required check missing, one checked longer ago than <code>max_report_age_seconds</code> (the policy decides the age; QHooks&apos; own stale flag is recorded but does not decide), or QHooks down, slow or returning something malformed. A missing, partial or unknown report never counts as clear.</li>
         <li><strong>On watch (<code>PS_TOKEN_003</code>):</strong> <code>on_watch</code> decides: allow, deny, or hold for a person when the operation&apos;s exposure reaches <code>watch_review_above_usd_micros</code>. A report that is partly checked with only optional checks missing is treated as watch.</li>
         <li><strong>Clear, or info</strong> (an issuer stablecoin, never clear and never danger): the policy&apos;s other rules decide.</li>
       </ul>

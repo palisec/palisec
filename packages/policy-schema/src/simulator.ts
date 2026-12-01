@@ -889,7 +889,7 @@ function tokenSafetyCheck(policy: Policy, intent: Intent, env: Environment, sele
     const where = `QProof checked ${token} at ${r.checked_at ?? "an unknown time"} (block ${r.block ?? "unknown"})${r.report_url ? `, report ${r.report_url}` : ""}.`;
     if (r.level === "danger") return { status: "fail", code: "PS_TOKEN_001", detail: `${token} is rated danger. ${where}` };
     if (r.sellable === false) return { status: "fail", code: "PS_TOKEN_001", detail: `${token} cannot be sold in QProof's sell simulation. ${where}` };
-    if (r.stale) return incomplete(`The QProof report for ${token} is stale. ${where}`);
+    // The policy's maximum age decides, not QHooks' own stale flag (kept in the decision record).
     if (r.checked_at === null) return incomplete(`The QProof report for ${token} has no check time.`);
     const age = env.now - r.checked_at;
     if (age > rules.max_report_age_seconds) return incomplete(`The QProof report for ${token} is ${age}s old; maximum is ${rules.max_report_age_seconds}s. ${where}`);

@@ -515,7 +515,7 @@ function QuickEdits({ doc, edit, active, lockBreaks, now }: { doc: Doc; edit: (f
               edit((d) => {
                 if (e.target.checked) {
                   raiseSchema(d, "1.8");
-                  d.token_safety = { enabled: true, source: "qproof", on_incomplete: "deny", on_watch: "review", watch_review_above_usd_micros: d.human_approval?.usd_threshold_micros ?? "0", max_report_age_seconds: 3600, fetch: "cached", exempt_tokens: ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"], ...(d.token_safety ?? {}) };
+                  d.token_safety = { enabled: true, source: "qproof", on_incomplete: "deny", on_watch: "review", watch_review_above_usd_micros: d.human_approval?.usd_threshold_micros ?? "0", max_report_age_seconds: 21600, fetch: "cached", exempt_tokens: ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"], ...(d.token_safety ?? {}) };
                   d.token_safety.enabled = true;
                 } else if (d.token_safety) d.token_safety.enabled = false;
               })
@@ -540,7 +540,7 @@ function QuickEdits({ doc, edit, active, lockBreaks, now }: { doc: Doc; edit: (f
               </select>
             </Field>
             {doc.token_safety.on_watch === "review" && unitField("Watched token: human signs at or above (USD)", 6, doc.token_safety.watch_review_above_usd_micros, (d, v) => (d.token_safety.watch_review_above_usd_micros = v), "0 sends every watched token to a human.")}
-            {intField("Oldest report accepted (seconds)", doc.token_safety.max_report_age_seconds, (d, v) => (d.token_safety.max_report_age_seconds = Math.min(Math.max(v, 60), 604800)), "Older reports count as no report. QHooks refreshes reports older than 15 minutes when asked.")}
+            {intField("Oldest report accepted (seconds)", doc.token_safety.max_report_age_seconds, (d, v) => (d.token_safety.max_report_age_seconds = Math.min(Math.max(v, 60), 604800)), "Older reports count as no report (default 6 hours). QHooks refreshes reports older than 15 minutes when asked.")}
             <Field id={`${uid}-ts-fetch`} label="Report source">
               <select id={`${uid}-ts-fetch`} className={inputCls} value={doc.token_safety.fetch ?? "cached"} onChange={(e) => edit((d) => (d.token_safety.fetch = e.target.value))}>
                 <option value="cached">QHooks&apos; free saved report</option>

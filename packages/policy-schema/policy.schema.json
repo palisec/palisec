@@ -604,7 +604,7 @@
         "fetch",
         "exempt_tokens"
       ],
-      "description": "Schema 1.8: a QHooks QProof safety report for every token the operation acquires or approves. Danger or not sellable is denied (PS_TOKEN_001); a missing, partial, stale or too old report is never clear (PS_TOKEN_002, deny or hold); a token on watch follows on_watch (PS_TOKEN_003). Approving a token the account already holds (to sell it) is not checked, so an agent can always exit.",
+      "description": "Schema 1.8: a QHooks QProof safety report for every token the operation acquires or approves. Danger or not sellable is denied (PS_TOKEN_001); a missing, partial or too old report is never clear (PS_TOKEN_002, deny or hold); a token on watch follows on_watch (PS_TOKEN_003). Approving a token the account already holds (to sell it) is not checked, so an agent can always exit.",
       "properties": {
         "enabled": {
           "type": "boolean"
@@ -619,7 +619,7 @@
             "deny",
             "review"
           ],
-          "description": "Required checks missing, stale, too old, no report or the source unavailable. Never allow."
+          "description": "Required checks missing, older than max_report_age_seconds (QHooks' stale flag does not decide), no report or the source unavailable. Never allow."
         },
         "on_watch": {
           "enum": [

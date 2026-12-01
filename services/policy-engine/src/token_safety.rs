@@ -174,9 +174,7 @@ pub fn check(policy: &Value, intent: &Value, env: &Value, now: i64, selector: Op
         if r.sellable == Some(false) {
             return Ok(Fail("PS_TOKEN_001", format!("{token} cannot be sold in QProof's sell simulation. {place}")));
         }
-        if r.stale {
-            return Ok(incomplete(format!("The QProof report for {token} is stale. {place}")));
-        }
+        // The policy's maximum age decides, not QHooks' own stale flag (kept in the decision record).
         let Some(checked_at) = r.checked_at else {
             return Ok(incomplete(format!("The QProof report for {token} has no check time.")));
         };

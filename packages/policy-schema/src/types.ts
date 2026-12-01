@@ -166,13 +166,13 @@ export interface ControlBinding {
 /**
  * Token safety (schema 1.8): an outside safety report for every token the agent would acquire or approve.
  * The source is QHooks QProof. A token rated danger or not sellable is denied (PS_TOKEN_001); a missing,
- * partial, stale or too old report is never clear (PS_TOKEN_002, deny or hold); a token on watch follows
+ * partial or too old report is never clear (PS_TOKEN_002, deny or hold); a token on watch follows
  * `on_watch` (PS_TOKEN_003). Selling or sending a token the account already holds is never blocked by it.
  */
 export interface TokenSafety {
   enabled: boolean;
   source: "qproof";
-  /** Required checks missing, stale, too old, no report or the source unavailable: deny (default) or hold for a person. Never allow. */
+  /** Required checks missing, too old (the policy's age, not QHooks' stale flag), no report or the source unavailable: deny (default) or hold for a person. Never allow. */
   on_incomplete: "deny" | "review";
   /** A token on watch: allow, hold for a person, or deny. */
   on_watch: "allow" | "review" | "deny";

@@ -166,7 +166,8 @@ function withTokenSafety(r: { result: ReturnType<typeof evaluate>; checks: Check
   const checks = reports ? r.checks.map((c) => (c.id === "token_safety" ? { ...c, qproof: reports } : c)) : r.checks;
   let result = r.result;
   if (result.reason_code === "PS_TOKEN_002" && policy?.token_safety?.fetch === "paid") {
-    const missing = (reports ?? []).find((x) => x.level === null || x.stale) ?? null;
+    const max = policy.token_safety.max_report_age_seconds;
+    const missing = (reports ?? []).find((x) => x.level === null || x.checked_at === null || env.now - x.checked_at > max) ?? null;
     if (missing) result = { ...result, message: `${result.message} A fresh QProof scan can be bought from QHooks (x402): ${qproofScanUrl(chainId, missing.token)}` };
   }
   return { result, checks };

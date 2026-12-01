@@ -281,7 +281,7 @@ export default function PoliciesPage() {
       <h2 id="token-safety">Token safety (schema 1.8)</h2>
       <p>
         An optional <code>token_safety</code> section needs a QHooks QProof report for every token an operation brings into the account
-        or grants an allowance on: danger or not sellable is denied (<code>PS_TOKEN_001</code>), a missing, partial, stale or old report is
+        or grants an allowance on: danger or not sellable is denied (<code>PS_TOKEN_001</code>), a missing, partial or too old report is
         never clear (<code>PS_TOKEN_002</code>, deny or hold), and a watched token follows <code>on_watch</code> (<code>PS_TOKEN_003</code>).
         Selling a token the account holds is never blocked. Details: <Link href="/docs/token-safety">Token safety</Link>.
       </p>

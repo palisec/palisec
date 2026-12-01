@@ -45,7 +45,7 @@ describe("token safety (schema 1.8, QProof reports)", () => {
     expect(classifyPolicyChange(tsPolicy({ on_incomplete: "review" }), on).loosening).toBe(false);
     expect(classifyPolicyChange(on, tsPolicy({ on_watch: "allow" })).loosening).toBe(true);
     expect(classifyPolicyChange(on, tsPolicy({ on_watch: "deny" })).loosening).toBe(false);
-    expect(classifyPolicyChange(on, tsPolicy({ max_report_age_seconds: 7200 })).loosening).toBe(true);
+    expect(classifyPolicyChange(on, tsPolicy({ max_report_age_seconds: 43200 })).loosening).toBe(true);
     expect(classifyPolicyChange(on, tsPolicy({ max_report_age_seconds: 600 })).loosening).toBe(false);
     expect(classifyPolicyChange(on, tsPolicy({ watch_review_above_usd_micros: "5000000" })).loosening).toBe(true);
     expect(classifyPolicyChange(on, tsPolicy({ exempt_tokens: [...TS_RULE.exempt_tokens, "0x7777777777777777777777777777777777777777"] })).loosening).toBe(true);
