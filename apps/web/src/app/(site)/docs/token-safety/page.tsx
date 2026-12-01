@@ -81,6 +81,10 @@ export default function TokenSafetyDocsPage() {
         <Link href="/docs/policies#loosening-delay">loosening delay</Link> and any lock. Reason codes are listed under{" "}
         <Link href="/docs/errors">Reason codes</Link>.
       </p>
+      <p>
+        Decisions made on palisec.tech under a token safety policy, with the QProof record each one used:{" "}
+        <Link href="/proof/token-safety">token safety proof</Link>.
+      </p>
     </DocArticle>
   );
 }

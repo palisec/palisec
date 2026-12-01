@@ -75,13 +75,15 @@ async function setup() {
 }
 
 const DEFAULT_TOKENS = [
-  ["0xe7f2fd9c17ec5488358d41b44e5526f748e0063a", "rated clear by QProof"],
-  ["0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d", "partly checked: a required check is missing"],
+  ["0xe7f2fd9c17ec5488358d41b44e5526f748e0063a", "$WATT: rated clear, but the report is older than the policy allows"],
+  ["0xbf948bef85717e1d284bf458584afbba0aada5cb", "A token named PALISEC that is not Palisec's: a required check is missing"],
+  ["0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d", "A recent launch: a required check is missing"],
 ];
 
 async function run(key, out) {
   const tokens = process.env.TOKENS ? process.env.TOKENS.split(";").map((p) => p.split(",")) : DEFAULT_TOKENS;
   const results = [];
+  const run_at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   for (const [token, label] of tokens) {
     const plan = await qhooks("prepare_trade", { chain: String(CHAIN), token, side: "buy", amountIn: AMOUNT_IN, trader: ACCOUNT, slippageBps: 500 });
     const tx = plan.transactions?.[0];
@@ -108,7 +110,7 @@ async function run(key, out) {
     });
     console.log(`${label}: ${r.body.decision ?? r.status} ${r.body.reason_code ?? ""}`);
   }
-  if (out) writeFileSync(out, JSON.stringify({ chain_id: CHAIN, account: ACCOUNT, router: ROUTER, amount_in_wei: AMOUNT_IN, results }, null, 2) + "\n");
+  if (out) writeFileSync(out, JSON.stringify({ network: "Robinhood Chain mainnet", where: BASE, run_at, chain_id: CHAIN, account: ACCOUNT, router: ROUTER, amount_in_wei: AMOUNT_IN, results }, null, 2) + "\n");
   return results;
 }
 

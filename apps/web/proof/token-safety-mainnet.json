@@ -1,0 +1,65 @@
+{
+  "network": "Robinhood Chain mainnet",
+  "where": "https://palisec.tech",
+  "run_at": "2026-12-01T14:33:17Z",
+  "chain_id": 4663,
+  "account": "0x667729a0E035332F63e69626CD7A97863C49fD77",
+  "router": "0x352a4a1d927ed21bddf5e22b1eed728714438bcd",
+  "amount_in_wei": "100000000000000",
+  "results": [
+    {
+      "token": "0xe7f2fd9c17ec5488358d41b44e5526f748e0063a",
+      "label": "$WATT: rated clear, but the report is older than the policy allows",
+      "at": "2026-12-01T14:33:21Z",
+      "operation_id": "0167985e-c462-4afd-b694-1a4b08f16f87",
+      "decision": "DENY",
+      "reason_code": "PS_TOKEN_002",
+      "message": "The QProof report for 0xe7f2fd9c17ec5488358d41b44e5526f748e0063a is 42040s old; maximum is 21600s. QProof checked 0xe7f2fd9c17ec5488358d41b44e5526f748e0063a at 1796093559 (block 127017356), report https://qhooks.com/proof/robinhood/0xe7f2fd9c17ec5488358d41b44e5526f748e0063a. A missing, partial or old report is never clear, so the request fails closed.",
+      "check": {
+        "status": "fail",
+        "detail": "The QProof report for 0xe7f2fd9c17ec5488358d41b44e5526f748e0063a is 42040s old; maximum is 21600s. QProof checked 0xe7f2fd9c17ec5488358d41b44e5526f748e0063a at 1796093559 (block 127017356), report https://qhooks.com/proof/robinhood/0xe7f2fd9c17ec5488358d41b44e5526f748e0063a. A missing, partial or old report is never clear, so the request fails closed."
+      },
+      "qproof": [
+        {
+          "held": false,
+          "block": 127017356,
+          "flags": [],
+          "level": "clear",
+          "stale": true,
+          "token": "0xe7f2fd9c17ec5488358d41b44e5526f748e0063a",
+          "sellable": true,
+          "checked_at": 1796093559,
+          "report_url": "https://qhooks.com/proof/robinhood/0xe7f2fd9c17ec5488358d41b44e5526f748e0063a",
+          "required_missing": 0
+        }
+      ]
+    },
+    {
+      "token": "0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d",
+      "label": "A recent launch: a required check is missing",
+      "at": "2026-12-01T14:33:26Z",
+      "operation_id": "71bbcd27-f90d-4112-9905-4eb3d49ef19d",
+      "decision": "DENY",
+      "reason_code": "PS_TOKEN_002",
+      "message": "The QProof report for 0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d is missing 1 required check(s). QProof checked 0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d at 1796125653 (block 127314081), report https://qhooks.com/proof/robinhood/0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d. A missing, partial or old report is never clear, so the request fails closed.",
+      "check": {
+        "status": "fail",
+        "detail": "The QProof report for 0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d is missing 1 required check(s). QProof checked 0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d at 1796125653 (block 127314081), report https://qhooks.com/proof/robinhood/0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d. A missing, partial or old report is never clear, so the request fails closed."
+      },
+      "qproof": [
+        {
+          "held": false,
+          "block": 127314081,
+          "flags": [],
+          "level": "incomplete",
+          "stale": true,
+          "token": "0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d",
+          "sellable": null,
+          "checked_at": 1796125653,
+          "report_url": "https://qhooks.com/proof/robinhood/0x6ce0e3dc1ffe90702c915fbf2c9681634745e81d",
+          "required_missing": 1
+        }
+      ]
+    }
+  ]
+}
