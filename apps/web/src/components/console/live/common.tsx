@@ -159,11 +159,42 @@ export function CheckList({ checks }: { checks: CheckResult[] }) {
                 {c.label} <span className="sr-only">({c.status})</span>
               </p>
               <p className="mt-0.5 text-[11.5px] leading-snug text-muted"><Codes text={c.detail} /></p>
+              {c.id === "token_safety" ? <QproofReports reports={(c as { qproof?: QproofReport[] }).qproof} /> : null}
             </div>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+type QproofReport = { token: string; level: string | null; sellable: boolean | null; stale: boolean; checked_at: number | null; block: number | null; report_url: string | null; held: boolean; flags: string[] };
+
+/** The QProof report each token was decided on: verdict, check time, block and QHooks' own report. */
+function QproofReports({ reports }: { reports?: QproofReport[] }) {
+  if (!reports?.length) return null;
+  const tone = (l: string | null) => (l === "danger" ? "text-deny" : l === "watch" || l === "incomplete" || l === null ? "text-review" : "text-allow");
+  return (
+    <ul className="mt-1 space-y-0.5 text-[11px] leading-snug">
+      {reports.map((r) => (
+        <li key={r.token} className="text-muted">
+          <span className="font-mono text-dim">{r.token.slice(0, 6)}…{r.token.slice(-4)}</span>{" "}
+          <span className={tone(r.level)}>{r.level ?? "no report"}</span>
+          {r.sellable === false ? <span className="text-deny"> · not sellable</span> : null}
+          {r.stale ? " · stale" : ""}
+          {r.held ? " · held" : ""}
+          {r.flags.length ? ` · ${r.flags.join(", ")}` : ""}
+          {r.checked_at ? ` · checked ${new Date(r.checked_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}
+          {r.block ? ` · block ${r.block}` : ""}
+          {r.report_url ? (
+            <>
+              {" · "}
+              <a href={r.report_url} target="_blank" rel="noopener noreferrer" className="underline decoration-line-strong underline-offset-2 hover:text-soft">QProof report</a>
+            </>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 

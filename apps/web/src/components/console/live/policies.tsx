@@ -506,6 +506,54 @@ function QuickEdits({ doc, edit, active, lockBreaks, now }: { doc: Doc; edit: (f
         )}
       </div>
       <div className={section}>
+        <p className="label">Token safety · QHooks QProof · schema 1.8</p>
+        <label className="flex items-start gap-2 text-[12px] text-soft">
+          <input
+            type="checkbox"
+            checked={doc.token_safety?.enabled === true}
+            onChange={(e) =>
+              edit((d) => {
+                if (e.target.checked) {
+                  raiseSchema(d, "1.8");
+                  d.token_safety = { enabled: true, source: "qproof", on_incomplete: "deny", on_watch: "review", watch_review_above_usd_micros: d.human_approval?.usd_threshold_micros ?? "0", max_report_age_seconds: 3600, fetch: "cached", exempt_tokens: ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"], ...(d.token_safety ?? {}) };
+                  d.token_safety.enabled = true;
+                } else if (d.token_safety) d.token_safety.enabled = false;
+              })
+            }
+            className="mt-0.5 accent-[#9cf6ee]"
+          />
+          <span>Every token the agent would buy, receive or approve needs a QProof report first. Danger or not sellable is denied; no, partial or old report is never clear. Selling a token the account holds is never blocked. Turning it on applies at once; turning it off waits the delay.</span>
+        </label>
+        {doc.token_safety?.enabled === true && (
+          <>
+            <Field id={`${uid}-ts-incomplete`} label="No complete, current report">
+              <select id={`${uid}-ts-incomplete`} className={inputCls} value={doc.token_safety.on_incomplete ?? "deny"} onChange={(e) => edit((d) => (d.token_safety.on_incomplete = e.target.value))}>
+                <option value="deny">Deny (PS_TOKEN_002)</option>
+                <option value="review">Send to a human (PS_TOKEN_002)</option>
+              </select>
+            </Field>
+            <Field id={`${uid}-ts-watch`} label="Token on watch">
+              <select id={`${uid}-ts-watch`} className={inputCls} value={doc.token_safety.on_watch ?? "review"} onChange={(e) => edit((d) => (d.token_safety.on_watch = e.target.value))}>
+                <option value="review">Send to a human above the line below (PS_TOKEN_003)</option>
+                <option value="deny">Deny (PS_TOKEN_003)</option>
+                <option value="allow">Allow</option>
+              </select>
+            </Field>
+            {doc.token_safety.on_watch === "review" && unitField("Watched token: human signs at or above (USD)", 6, doc.token_safety.watch_review_above_usd_micros, (d, v) => (d.token_safety.watch_review_above_usd_micros = v), "0 sends every watched token to a human.")}
+            {intField("Oldest report accepted (seconds)", doc.token_safety.max_report_age_seconds, (d, v) => (d.token_safety.max_report_age_seconds = Math.min(Math.max(v, 60), 604800)), "Older reports count as no report. QHooks refreshes reports older than 15 minutes when asked.")}
+            <Field id={`${uid}-ts-fetch`} label="Report source">
+              <select id={`${uid}-ts-fetch`} className={inputCls} value={doc.token_safety.fetch ?? "cached"} onChange={(e) => edit((d) => (d.token_safety.fetch = e.target.value))}>
+                <option value="cached">QHooks&apos; free saved report</option>
+                <option value="paid">Saved report; a denial names QHooks&apos; paid fresh scan for the agent to buy</option>
+              </select>
+            </Field>
+            <Field id={`${uid}-ts-exempt`} label="Exempt tokens" hint="Never checked, for example USDG or WETH the agent pays with. At most 20.">
+              <input id={`${uid}-ts-exempt`} className={inputCls} defaultValue={doc.token_safety.exempt_tokens.join(", ")} key={`x${doc.token_safety.exempt_tokens.join()}`} spellCheck={false} placeholder="none" onBlur={(e) => edit((d) => (d.token_safety.exempt_tokens = addressList(e.target.value).slice(0, 20)))} />
+            </Field>
+          </>
+        )}
+      </div>
+      <div className={section}>
         <p className="label">Contracts and methods · default deny</p>
         {allow.length === 0 ? (
           <p className="text-[12px] text-muted">Nothing is allowed yet.</p>
