@@ -1,5 +1,5 @@
 import "server-only";
-import { createPublicClient, getAddress, isAddress, isHash, parseEventLogs, erc20Abi, type Address, type Hex } from "viem";
+import { createPublicClient, decodeFunctionData, getAddress, isAddress, isHash, parseAbi, type Address, type Hex } from "viem";
 import type { X402Payment } from "@palisec/policy-schema";
 import { networkLabel, type NetworkId } from "@/lib/networks";
 import { permit2Digest, resourceHash, safeMessageHash, safeMessageTypedData, TENDER, type SwapPermit } from "@/lib/x402";
@@ -18,6 +18,13 @@ import { inspectAccount, palisecSigner } from "./smart-accounts";
  */
 
 const UINT = /^(0|[1-9][0-9]{0,77})$/;
+/** Tender's settle(), to bind a reported settlement to the payment it settles. */
+const SETTLE_ABI = parseAbi([
+  "struct TokenPermissions { address token; uint256 amount; }",
+  "struct PermitTransferFrom { TokenPermissions permitted; uint256 nonce; uint256 deadline; }",
+  "struct Payment { address merchant; uint256 amountOut; uint256 fee; bytes32 resource; }",
+  "function settle(PermitTransferFrom permit, address payer, Payment payment, bytes signature, address router, bytes swapData) returns (uint256)",
+]);
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 const MAX_URL = 2048;
 
@@ -107,7 +114,10 @@ export interface PaymentSignature {
  * Signs the SafeMessage for a decided payment. The first signature marks the decision as co-signed; asking again (a lost
  * response, an idempotent retry) returns the same deterministic signature over the same digest and grants nothing new.
  */
-async function cosign(chainId: number, account: Address, operationId: string, digest: Hex): Promise<{ signer: Address; signature: Hex }> {
+async function cosign(agent: AgentContext, chainId: number, account: Address, operationId: string, digest: Hex): Promise<{ signer: Address; signature: Hex }> {
+  // A stop or a pause after the decision still stops the signature, on every path (first answer, retry, approval).
+  if (agent.emergencyStop) throw new HttpError(409, "PS_PAUSED_001", "The organization's emergency stop is on. Nothing was signed.", true);
+  if (agent.agentStatus !== "active") throw new HttpError(409, "PS_PAUSED_001", `Agent ${agent.agentId} is ${agent.agentStatus}. Nothing was signed.`, true);
   const signer = palisecSigner(chainId);
   if (!signer) throw new HttpError(503, "PS_CHAIN_001", `Palisec's co-signer for ${networkLabel(chainId)} is not configured on this deployment.`, true);
   const report = await inspectAccount(chainId, account);
@@ -135,7 +145,7 @@ export async function requestPayment(agent: AgentContext, body: Record<string, u
     x402: { resource: r.payment.resource, permit2_digest: digest, safe_message_hash: messageHash, typed_data: safeMessageTypedData(r.chain_id, agent.account, digest), palisec_signer: null, palisec_signature: null },
   };
   if (decision.decision === "ALLOW" && decision.operation_id) {
-    const s = await cosign(r.chain_id, agent.account, decision.operation_id, digest);
+    const s = await cosign(agent, r.chain_id, agent.account, decision.operation_id, digest);
     out.x402.palisec_signer = s.signer;
     out.x402.palisec_signature = s.signature;
   }
@@ -170,7 +180,7 @@ export async function approvedPaymentSignature(agent: AgentContext, id: string):
     payment: { merchant: pay.merchant, amountOut: pay.amount_out, fee: pay.fee, resource: pay.resource },
   });
   if (digest !== pay.permit2_digest) throw new HttpError(409, "PS_STATE_001", "The recorded payment does not match its digest. Nothing was signed.");
-  const s = await cosign(chainId, account, row.id, digest);
+  const s = await cosign(agent, chainId, account, row.id, digest);
   return { operation_id: row.id, resource: pay.resource, permit2_digest: digest, safe_message_hash: safeMessageHash(chainId, account, digest), typed_data: safeMessageTypedData(chainId, account, digest), palisec_signer: s.signer, palisec_signature: s.signature };
 }
 
@@ -189,12 +199,29 @@ export async function recordSettlement(agent: AgentContext, id: string, body: Re
   const [tx, receipt] = await Promise.all([c.getTransaction({ hash }), c.getTransactionReceipt({ hash })]).catch(() => {
     throw new HttpError(409, "PS_CHAIN_001", "That transaction could not be read from the chain yet.", true);
   });
-  const account = String(row.account).toLowerCase();
-  const moved = parseEventLogs({ abi: erc20Abi, logs: receipt.logs, eventName: "Transfer" }).some(
-    (l) => l.address.toLowerCase() === pay.token.toLowerCase() && l.args.from.toLowerCase() === account,
-  );
-  if (tx.to?.toLowerCase() !== TENDER.settlement.toLowerCase() || receipt.status !== "success" || !moved)
-    throw new HttpError(409, "PS_REQUEST_001", "That transaction is not a settlement of this payment from this account.");
+  // The transaction must be settle() on Tender's settlement contract for exactly this payment: same payer, permit
+  // (token, amount, nonce, deadline) and witness (merchant, amounts, fee, resource).
+  let args: readonly unknown[] | undefined;
+  try {
+    ({ args } = decodeFunctionData({ abi: SETTLE_ABI, data: tx.input }));
+  } catch {
+    args = undefined;
+  }
+  const [permit, payer, payment] = (args ?? []) as [
+    { permitted: { token: Address; amount: bigint }; nonce: bigint; deadline: bigint } | undefined,
+    Address | undefined,
+    { merchant: Address; amountOut: bigint; fee: bigint; resource: Hex } | undefined,
+  ];
+  const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
+  const matches =
+    !!permit && !!payment && same(payer, String(row.account)) && same(permit.permitted.token, pay.token) && permit.permitted.amount === BigInt(pay.amount) &&
+    permit.nonce === BigInt(pay.nonce) && permit.deadline === BigInt(pay.deadline) && same(payment.merchant, pay.merchant) &&
+    payment.amountOut === BigInt(pay.amount_out) && payment.fee === BigInt(pay.fee) && same(payment.resource, pay.resource);
+  if (tx.to?.toLowerCase() !== TENDER.settlement.toLowerCase() || receipt.status !== "success" || !matches)
+    throw new HttpError(409, "PS_REQUEST_001", "That transaction is not the settlement of this payment from this account.");
+  // One settlement records one payment.
+  const [taken] = await db()`SELECT id FROM operations WHERE lower(transaction_hash) = lower(${hash}) AND id <> ${row.id}::uuid LIMIT 1`;
+  if (taken) throw new HttpError(409, "PS_REQUEST_001", "That transaction is already recorded for another operation.");
   await db()`UPDATE operations SET transaction_hash = ${hash}, executed_at = now(), execution_success = true WHERE id = ${row.id}::uuid AND transaction_hash IS NULL`;
   return getOperation(agent.orgId, row.id, agent.agentId);
 }

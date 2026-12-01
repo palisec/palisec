@@ -132,7 +132,8 @@ async function standIn(option) {
       await pub.request({ method: "anvil_impersonateAccount", params: [RELAYER] });
       await pub.request({ method: "anvil_setBalance", params: [RELAYER, `0x${parseEther("1").toString(16)}`] });
       const relayer = createWalletClient({ account: RELAYER, chain, transport: http(RPC) });
-      const hash = await relayer.writeContract({
+      const { request } = await pub.simulateContract({
+        account: RELAYER,
         address: TENDER.settlement,
         abi: SETTLE,
         functionName: "settle",
@@ -145,6 +146,7 @@ async function standIn(option) {
           "0x",
         ],
       });
+      const hash = await relayer.writeContract(request);
       const r = await pub.waitForTransactionReceipt({ hash });
       rs.writeHead(200, { "payment-response": b64({ success: r.status === "success", transaction: hash, network: "eip155:4663" }) }).end(JSON.stringify({ paid: r.status }));
     } catch (e) {
