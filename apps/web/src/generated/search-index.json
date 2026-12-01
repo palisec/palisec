@@ -1272,6 +1272,30 @@
   "detail": "Token on watch in its safety report"
  },
  {
+  "kind": "code",
+  "title": "PS_SAFE_002",
+  "href": "/docs/errors#PS_SAFE_002",
+  "detail": "The new owner is not the known TimelockController"
+ },
+ {
+  "kind": "code",
+  "title": "PS_SAFE_003",
+  "href": "/docs/errors#PS_SAFE_003",
+  "detail": "The timelock's minimum delay is shorter than the time left on the lock"
+ },
+ {
+  "kind": "code",
+  "title": "PS_SAFE_004",
+  "href": "/docs/errors#PS_SAFE_004",
+  "detail": "Someone other than the timelock itself holds its admin role"
+ },
+ {
+  "kind": "code",
+  "title": "PS_SAFE_005",
+  "href": "/docs/errors#PS_SAFE_005",
+  "detail": "The timelock's proposer, canceller or executor roles are not as required"
+ },
+ {
   "kind": "address",
   "title": "Policy registry v3 (ERC-8511)",
   "href": null,

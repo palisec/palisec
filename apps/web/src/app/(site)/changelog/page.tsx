@@ -12,6 +12,16 @@ export const metadata: Metadata = {
 
 const ENTRIES = [
   {
+    version: "1.16.0",
+    date: "2026-12-01",
+    tag: "Fully bound",
+    changes: [
+      "Make it fully bound: Smart accounts → Make it fully bound shows who can sign without Palisec and the treasury lock date, then the recovery owner's wallet deploys an OpenZeppelin TimelockController 4.9.6 (minimum delay at least the time left on the lock plus a margin, the recovery owner as only proposer and canceller, anyone as executor, no admin) and replaces itself with it through swapOwner, co-signed by Palisec. The console reads the owners again and the public page says Fully bound, with the timelock linked on the explorer. Guide: /docs/treasury-guard#fully-bound.",
+      "Owner changes stay denied (PS_SAFE_001) except this swap, after both engines check what the chain shows: the TimelockController's code, deployed directly (PS_SAFE_002), a delay at least the time left on the lock (PS_SAFE_003), no admin but the timelock itself (PS_SAFE_004), the replaced owner as only proposer and canceller and an open executor (PS_SAFE_005). An unreadable chain fails closed (PS_STATE_001). Palisec co-signs that one transaction once, and the decision is kept like any other.",
+      "TypeScript SDK @palisec/sdk 0.6.6, Python SDK 0.4.14 and policy-enforced-accounts 0.3.3 carry PS_SAFE_002 to PS_SAFE_005 (DENY_RULE in ERC-8511 receipts).",
+    ],
+  },
+  {
     version: "1.15.0",
     date: "2026-12-01",
     tag: "Token safety",
