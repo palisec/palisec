@@ -1,5 +1,7 @@
 import type { Address, Hex, Policy } from "./types";
 import { validatePolicy } from "./validate";
+import type { PolicyChange } from "./loosening";
+import { treasuryLockViolation } from "./treasury";
 
 /**
  * Holder mandates: the pure parts (no I/O), shared by the server, the SDK and the recount
@@ -17,6 +19,11 @@ export interface MandateEnvelope {
   allowed_contracts: { address: Address; selectors: Hex[] }[];
   /** Token spend (schema 1.5): the highest per-transaction USD limit a vote may set. Absent: holders cannot set it. */
   max_transaction_usd_micros?: string;
+  /**
+   * Treasury guard: the highest absolute daily sell cap (project token base units) a vote may set. Absent: holders
+   * cannot set it. A locked guard still refuses any raise (PS_TREASURY_005), whatever the envelope allows.
+   */
+  max_daily_sell_amount?: string;
 }
 
 export type MandateChange =
@@ -24,6 +31,7 @@ export type MandateChange =
   | { kind: "set_max_transaction_value"; wei: string }
   | { kind: "set_max_transaction_usd"; usd_micros: string }
   | { kind: "set_approval_threshold"; usd_micros: string }
+  | { kind: "set_daily_sell_cap"; amount: string }
   | { kind: "allow_contract"; address: Address; selectors: Hex[] }
   | { kind: "remove_contract"; address: Address }
   | { kind: "add_deny"; address: Address }
@@ -49,9 +57,9 @@ export function validateEnvelope(e: unknown): string[] {
   const o = e as Record<string, unknown>;
   if (!o || typeof o !== "object") return ["envelope must be an object"];
   for (const k of Object.keys(o))
-    if (!["max_transaction_value_wei", "max_hourly_budget_usd_micros", "min_approval_threshold_usd_micros", "allowed_contracts", "max_transaction_usd_micros"].includes(k)) errs.push(`unknown field ${k}`);
-  if (o.max_transaction_usd_micros !== undefined && (typeof o.max_transaction_usd_micros !== "string" || !UINT.test(o.max_transaction_usd_micros)))
-    errs.push("max_transaction_usd_micros must be a non-negative integer string");
+    if (!["max_transaction_value_wei", "max_hourly_budget_usd_micros", "min_approval_threshold_usd_micros", "allowed_contracts", "max_transaction_usd_micros", "max_daily_sell_amount"].includes(k)) errs.push(`unknown field ${k}`);
+  for (const k of ["max_transaction_usd_micros", "max_daily_sell_amount"])
+    if (o[k] !== undefined && (typeof o[k] !== "string" || !UINT.test(o[k] as string))) errs.push(`${k} must be a non-negative integer string`);
   for (const k of ["max_transaction_value_wei", "max_hourly_budget_usd_micros", "min_approval_threshold_usd_micros"])
     if (typeof o[k] !== "string" || !UINT.test(o[k] as string)) errs.push(`${k} must be a non-negative integer string`);
   if (!Array.isArray(o.allowed_contracts) || o.allowed_contracts.length > 64) errs.push("allowed_contracts must be an array of at most 64");
@@ -74,6 +82,8 @@ export function validateChange(c: unknown): string[] {
       return [...only(["usd_micros"]), ...(typeof o.usd_micros === "string" && UINT.test(o.usd_micros) ? [] : ["usd_micros must be a non-negative integer string"])];
     case "set_max_transaction_value":
       return [...only(["wei"]), ...(typeof o.wei === "string" && UINT.test(o.wei) ? [] : ["wei must be a non-negative integer string"])];
+    case "set_daily_sell_cap":
+      return [...only(["amount"]), ...(typeof o.amount === "string" && UINT.test(o.amount) ? [] : ["amount must be a non-negative integer string (project token base units)"])];
     case "allow_contract":
       return [
         ...only(["address", "selectors"]),
@@ -101,6 +111,9 @@ export function outsideEnvelope(change: MandateChange, env: MandateEnvelope): st
     case "set_max_transaction_usd":
       if (env.max_transaction_usd_micros === undefined) return "the envelope sets no per-transaction USD maximum";
       return BigInt(change.usd_micros) > BigInt(env.max_transaction_usd_micros) ? "per-transaction USD limit above the envelope maximum" : null;
+    case "set_daily_sell_cap":
+      if (env.max_daily_sell_amount === undefined) return "the envelope sets no daily sell cap maximum";
+      return BigInt(change.amount) > BigInt(env.max_daily_sell_amount) ? "daily sell cap above the envelope maximum" : null;
     case "allow_contract": {
       const e = env.allowed_contracts.find((a) => lc(a.address) === lc(change.address));
       if (!e) return "contract not in the envelope's allowed list";
@@ -122,6 +135,8 @@ export function policyInsideEnvelope(p: Policy, env: MandateEnvelope): string | 
   if (BigInt(p.human_approval.usd_threshold_micros) < BigInt(env.min_approval_threshold_usd_micros)) return "approval threshold below the envelope minimum";
   if (p.token_spend?.enabled && env.max_transaction_usd_micros !== undefined && BigInt(p.token_spend.max_transaction_usd_micros) > BigInt(env.max_transaction_usd_micros))
     return "per-transaction USD limit above the envelope maximum";
+  const cap = p.treasury_guard?.enabled ? p.treasury_guard.daily_sell_cap.amount : null;
+  if (cap !== null && env.max_daily_sell_amount !== undefined && BigInt(cap) > BigInt(env.max_daily_sell_amount)) return "daily sell cap above the envelope maximum";
   for (const a of p.contracts.allowlist) {
     const e = env.allowed_contracts.find((x) => lc(x.address) === lc(a.address));
     if (!e) return `contract ${a.address} is not in the envelope`;
@@ -146,6 +161,9 @@ export function compileChange(current: Policy, change: MandateChange): Policy {
       break;
     case "set_max_transaction_usd":
       if (p.token_spend) p.token_spend.max_transaction_usd_micros = change.usd_micros;
+      break;
+    case "set_daily_sell_cap":
+      if (p.treasury_guard) p.treasury_guard.daily_sell_cap = { ...p.treasury_guard.daily_sell_cap, amount: change.amount };
       break;
     case "allow_contract": {
       const i = p.contracts.allowlist.findIndex((e) => lc(e.address) === lc(change.address));
@@ -173,12 +191,24 @@ export function compileProposal(current: Policy, change: MandateChange, env: Man
   if (out) return { ok: false, reason: out };
   if (change.kind === "set_max_transaction_usd" && current.token_spend?.enabled !== true)
     return { ok: false, reason: "the policy does not count token spend (token_spend is off)" };
+  if (change.kind === "set_daily_sell_cap" && current.treasury_guard?.enabled !== true) return { ok: false, reason: "the policy has no treasury guard on" };
   const doc = compileChange(current, change);
   const errs = validatePolicy({ ...doc, status: "active", version: 1 });
   if (errs.length) return { ok: false, reason: `compiled policy is invalid: ${errs[0]!.path} ${errs[0]!.message}` };
   const inside = policyInsideEnvelope(doc, env);
   if (inside) return { ok: false, reason: inside };
   return { ok: true, document: doc };
+}
+
+/**
+ * A proposal against a locked treasury guard: the loosening changes it would make to the guard (for example a
+ * higher daily sell cap), or null when it may open. Checked when the proposal is made, so such a vote never
+ * opens (PS_TREASURY_005), and again when a vote passes.
+ */
+export function proposalLockViolation(current: Policy, change: MandateChange, env: MandateEnvelope, now: number): PolicyChange[] | null {
+  const compiled = compileProposal(current, change, env);
+  if (!compiled.ok) return null;
+  return treasuryLockViolation(current, compiled.document, now);
 }
 
 // ---------------------------------------------------------------- votes
@@ -251,6 +281,15 @@ export function tally(t: TallyInput): Tally {
   const decided = f + a;
   const passed = reached && decided > 0n && f * 10000n > decided * BigInt(t.rules.pass_bps);
   return { for: f.toString(), against: a.toString(), abstain: ab.toString(), cast: cast.toString(), quorum: quorum.toString(), quorum_reached: reached, passed };
+}
+
+/**
+ * A voter's weight: the balance at the proposal's snapshot block, taken when it opened. Tokens bought or moved
+ * in later never count; an address that held none at the snapshot cannot vote (PS_MANDATE_001).
+ */
+export function snapshotWeight(holders: Record<string, string>, voter: string): { weight: bigint; code: "PS_MANDATE_001" | null } {
+  const weight = BigInt(holders[voter.toLowerCase()] ?? "0");
+  return { weight, code: weight === 0n ? "PS_MANDATE_001" : null };
 }
 
 /** Balances at a block from Transfer events (from, to, value) in chain order: the snapshot. */

@@ -87,7 +87,7 @@ export default function TreasuryGuardDocsPage() {
       <h2 id="lock">The lock and holder mandates</h2>
       <ul>
         <li><strong>Before <code>locked_until</code>:</strong> any change that loosens the section is rejected with <code>PS_TREASURY_005</code>: raising or removing the cap, adding a destination or venue, unprotecting liquidity, shortening the lock, switching the guard off or removing it.</li>
-        <li><strong>Holder votes</strong> cannot loosen a locked guard: such a proposal does not open, and a vote that passes is checked again before it applies.</li>
+        <li><strong>Holder votes</strong> cannot loosen a locked guard: such a proposal is refused when proposed and recorded, it never opens, and a vote that passes is checked again before it applies. Holders can vote the daily sell cap down (<code>set_daily_sell_cap</code>), which applies at once; the project&apos;s own token can be the voting token. See <Link href="/docs/mandates#locked-guard">holder mandates</Link>.</li>
         <li><strong>Every policy on the account</strong> must keep the lock: a second agent under a policy without the guard, or moving the agent to one, is rejected. Changes already waiting in the loosening delay count too.</li>
         <li><strong>Tightening</strong> (a lower cap, fewer destinations, a later lock) applies at once. <strong>After the lock date</strong>, loosening follows the normal <Link href="/docs/policies#loosening-delay">loosening delay</Link>.</li>
         <li>Every change is published through the ERC-8511 registry (v3).</li>

@@ -13,8 +13,18 @@ export interface PublicMandate {
   smart_account: string | null;
   cosigner: string | null;
   emergency_stop: boolean;
-  envelope: { max_transaction_value_wei: string; max_hourly_budget_usd_micros: string; min_approval_threshold_usd_micros: string; allowed_contracts: { address: string; selectors: string[] }[]; max_transaction_usd_micros?: string };
-  active: { version: number; since: string; max_transaction_value_wei: string; hourly_budget_usd_micros: string; approval_threshold_usd_micros: string; allowlist: { address: string; selectors: string[] }[]; denylist: string[] } | null;
+  envelope: { max_transaction_value_wei: string; max_hourly_budget_usd_micros: string; min_approval_threshold_usd_micros: string; allowed_contracts: { address: string; selectors: string[] }[]; max_transaction_usd_micros?: string; max_daily_sell_amount?: string };
+  active: {
+    version: number;
+    since: string;
+    max_transaction_value_wei: string;
+    hourly_budget_usd_micros: string;
+    approval_threshold_usd_micros: string;
+    allowlist: { address: string; selectors: string[] }[];
+    denylist: string[];
+    treasury_guard?: { project_token: string; daily_sell_cap: { amount: string | null; pct_of_holdings_bps: number | null }; locked_until: string | null } | null;
+  } | null;
+  refused?: { id: string; title: string; change: Record<string, unknown>; proposer: string; reason_code: string; message: string; policy_version: number; refused_at: string }[];
   proposals: {
     id: string;
     number: number;
@@ -48,8 +58,9 @@ function left(ms: number | null) {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return `${h ? `${h}h ` : ""}${m}m ${String(s % 60).padStart(2, "0")}s`;
 }
-function describe(c: Record<string, unknown>) {
+function describe(c: Record<string, unknown>, symbol: string) {
   switch (c.kind) {
+    case "set_daily_sell_cap": return `Treasury daily sell cap → ${tok(String(c.amount))} $${symbol}`;
     case "set_hourly_budget": return `Hourly budget → ${usd(String(c.usd_micros))}`;
     case "set_max_transaction_value": return `Per-transaction limit → ${eth(String(c.wei))}`;
     case "set_approval_threshold": return `Human approval at or above → ${usd(String(c.usd_micros))}`;
@@ -106,7 +117,7 @@ export function MandateLive({ slug, initial }: { slug: string; initial: PublicMa
     <div className="space-y-5">
       {d.demo && (
         <p className="rounded-[6px] border border-review/50 bg-review/[0.06] px-4 py-3 text-[13.5px] text-review">
-          ● Demo mandate: 1-hour votes so the whole flow can be shown in a day. Real mandates use 24 to 72 hours.
+          ● Demo mandate: {Math.round(d.rules.voting_period_seconds / 60)}-minute votes so the whole flow can be shown in a day. Real mandates use 24 to 72 hours.
         </p>
       )}
       {d.emergency_stop && (
@@ -114,7 +125,7 @@ export function MandateLive({ slug, initial }: { slug: string; initial: PublicMa
       )}
       {pending?.pending && (
         <p className="rounded-[6px] border border-review/50 bg-review/[0.06] px-4 py-3 text-[13.5px] text-mist">
-          <span className="text-review">● Pending: </span>proposal #{pending.number} ({describe(pending.change)}) passed and loosens the limits, so it waits.
+          <span className="text-review">● Pending: </span>proposal #{pending.number} ({describe(pending.change, d.token.symbol)}) passed and loosens the limits, so it waits.
           It applies in <span className="font-mono text-review">{left(now === null ? null : new Date(pending.pending.effective_at).getTime() - now)}</span> ({utc(pending.pending.effective_at)}) unless the
           owner or an operator cancels it; a cancel and its reason appear here.
         </p>
@@ -137,6 +148,12 @@ export function MandateLive({ slug, initial }: { slug: string; initial: PublicMa
               <Row k="Hourly budget" v={usd(d.active.hourly_budget_usd_micros)} />
               <Row k="Human approval at or above" v={usd(d.active.approval_threshold_usd_micros)} />
               <Row k="Allowed contracts" v={d.active.allowlist.length ? d.active.allowlist.map((a) => short(a.address)).join(", ") : "none"} />
+              {d.active.treasury_guard && (
+                <>
+                  <Row k="Treasury daily sell cap" v={d.active.treasury_guard.daily_sell_cap.amount === null ? "none" : `${tok(d.active.treasury_guard.daily_sell_cap.amount)} $${d.token.symbol}`} />
+                  <Row k="Treasury guard locked until" v={d.active.treasury_guard.locked_until ? utc(d.active.treasury_guard.locked_until) : "not locked"} />
+                </>
+              )}
             </>
           ) : (
             <p className="text-muted">No active policy: every request is denied.</p>
@@ -148,6 +165,7 @@ export function MandateLive({ slug, initial }: { slug: string; initial: PublicMa
         <Row k="Per-transaction value at most" v={eth(d.envelope.max_transaction_value_wei)} />
         <Row k="Hourly budget at most" v={usd(d.envelope.max_hourly_budget_usd_micros)} />
         {d.envelope.max_transaction_usd_micros !== undefined && <Row k="Per-transaction limit, tokens included, at most" v={usd(d.envelope.max_transaction_usd_micros)} />}
+        {d.envelope.max_daily_sell_amount !== undefined && <Row k="Treasury daily sell cap at most" v={`${tok(d.envelope.max_daily_sell_amount)} $${d.token.symbol}`} />}
         <Row k="Human approval threshold at least" v={usd(d.envelope.min_approval_threshold_usd_micros)} />
         <Row k="Contracts a vote may allow" v={d.envelope.allowed_contracts.map((c) => `${short(c.address)} (${c.selectors.join(", ") || "none"})`).join("; ") || "none"} />
       </Card>
@@ -166,7 +184,7 @@ export function MandateLive({ slug, initial }: { slug: string; initial: PublicMa
                     {p.applied ? ` · ${p.pending?.state === "cancelled" ? "cancelled" : p.pending?.state === "applied" ? "applied after the delay" : p.applied === "pending" ? "pending" : "applied at once"}` : ""}
                   </span>
                 </div>
-                <p className="mt-1 text-[13.5px] text-muted">{describe(p.change)} · snapshot block {p.snapshot_block} · closes {utc(p.closes_at)}</p>
+                <p className="mt-1 text-[13.5px] text-muted">{describe(p.change, d.token.symbol)} · snapshot block {p.snapshot_block} · closes {utc(p.closes_at)}</p>
                 <p className="mt-2 font-mono text-[13px] text-mist">
                   for {tok(p.tally.for)} · against {tok(p.tally.against)} · abstain {tok(p.tally.abstain)} · quorum {p.tally.quorum_reached ? "reached" : "not reached"}
                 </p>
@@ -189,6 +207,24 @@ export function MandateLive({ slug, initial }: { slug: string; initial: PublicMa
           })}
         </div>
       </Card>
+
+      {(d.refused?.length ?? 0) > 0 && (
+        <Card title={`Refused when proposed · ${d.refused!.length}`}>
+          <p className="mb-3 text-[13.5px] text-muted">These never opened for a vote: they would loosen a locked treasury guard. Nothing reached the policy or the account.</p>
+          <ul className="space-y-3">
+            {d.refused!.map((r) => (
+              <li key={r.id} className="rounded-[10px] border border-line p-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-mist">{r.title}</p>
+                  <span className="font-utility text-[12.5px] text-deny">refused · {r.reason_code}</span>
+                </div>
+                <p className="mt-1 text-[13.5px] text-muted">{describe(r.change, d.token.symbol)} · proposed by {short(r.proposer)} · {utc(r.refused_at)}</p>
+                <p className="mt-1 font-mono text-[12.5px] text-dim [overflow-wrap:anywhere]">Refusal {r.id}</p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card title="Recent decisions">
         {d.decisions.length === 0 && <p className="text-muted">No decisions yet.</p>}

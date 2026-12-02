@@ -55,6 +55,7 @@ REASON_CODES: dict[str, str] = {
     "PS_PAY_006": "Payment signature valid for too long, or already expired",
     "PS_PAY_007": "Payment above the per-payment maximum",
     "PS_PAY_008": "Permit2 approval unlimited or above the policy's cap",
+    "PS_MANDATE_001": "No voting power: the address held none of the token at the proposal's snapshot block",
 }
 
 #: Whether a client may retry the same request after the condition clears.
@@ -111,4 +112,5 @@ RETRYABLE: dict[str, bool] = {
     "PS_PAY_006": False,
     "PS_PAY_007": False,
     "PS_PAY_008": False,
+    "PS_MANDATE_001": False,
 }

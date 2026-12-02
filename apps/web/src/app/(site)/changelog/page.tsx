@@ -12,6 +12,17 @@ export const metadata: Metadata = {
 
 const ENTRIES = [
   {
+    version: "1.18.0",
+    date: "2026-12-02",
+    tag: "Holder votes",
+    changes: [
+      "Holder votes on a treasury guard: a mandate's holders can vote the daily sell cap (set_daily_sell_cap), bounded by the envelope's max_daily_sell_amount. A proposal that would loosen a locked guard is refused when it is proposed (PS_TREASURY_005), never opened, and recorded with its signature on the mandate's public page; a passed vote is checked against the lock again. A lower cap is a tightening and applies as soon as the vote passes.",
+      "Voting weight is the balance at the snapshot block taken when a proposal opens: tokens bought or moved in later never count, and an address that held none then is refused with the new code PS_MANDATE_001.",
+      "A mandate can be voted by the project token its treasury guard protects (token \"project\" with token_start_block); Palisec rebuilds that token's holder table from the chain when the mandate is created and refuses it on any mismatch.",
+      "TypeScript SDK @palisec/sdk 0.6.8 (snapshotWeight, proposalLockViolation), Python SDK 0.4.16 (palisec.mandates.snapshot_weight) and policy-enforced-accounts 0.3.5 carry PS_MANDATE_001 (DENY_RULE in ERC-8511 receipts).",
+    ],
+  },
+  {
     version: "1.17.0",
     date: "2026-12-02",
     tag: "x402 payments",

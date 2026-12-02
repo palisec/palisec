@@ -65,6 +65,7 @@ export const REASON_CODES = {
   PS_PAY_006: "Payment signature valid for too long, or already expired",
   PS_PAY_007: "Payment above the per-payment maximum",
   PS_PAY_008: "Permit2 approval unlimited or above the policy's cap",
+  PS_MANDATE_001: "No voting power: the address held none of the token at the proposal's snapshot block",
 } as const;
 
 export type ReasonCode = keyof typeof REASON_CODES;
@@ -123,4 +124,5 @@ export const RETRYABLE: Record<ReasonCode, boolean> = {
   PS_PAY_006: false,
   PS_PAY_007: false,
   PS_PAY_008: false,
+  PS_MANDATE_001: false,
 };

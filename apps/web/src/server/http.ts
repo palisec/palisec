@@ -20,10 +20,10 @@ export function requestId(): string {
 }
 
 /** Error envelope shared by every endpoint: a stable code plus a safe explanation. */
-export function apiError(status: number, code: string, message: string, retryable = false) {
+export function apiError(status: number, code: string, message: string, retryable = false, detail?: Record<string, unknown>) {
   const headers: Record<string, string> = { "Cache-Control": "no-store" };
   if (status === 429) headers["Retry-After"] = String(RETRY_AFTER_SECONDS);
-  return Response.json({ request_id: requestId(), error: { code, message, retryable } }, { status, headers });
+  return Response.json({ request_id: requestId(), error: { code, message, retryable, ...detail } }, { status, headers });
 }
 
 /** One JSON line per event, so logs can be searched by request ID. Never pass bodies or headers. */
@@ -49,6 +49,8 @@ export class HttpError extends Error {
     public code: string,
     message: string,
     public retryable = false,
+    /** Extra fields for the error body, such as the ID of a recorded refusal. */
+    public detail?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -201,7 +203,7 @@ export function handle<C = unknown>(fn: (req: Request, ctx: C) => Promise<Respon
         // Next signals prerender bailouts and redirects by throwing; those are not failures.
         unstable_rethrow(err);
         if (err instanceof BadRequest) res = apiError(400, "PS_REQUEST_001", err.message);
-        else if (err instanceof HttpError) res = apiError(err.status, err.code, err.message, err.retryable);
+        else if (err instanceof HttpError) res = apiError(err.status, err.code, err.message, err.retryable, err.detail);
         else if (err instanceof StateUnavailable) res = apiError(503, "PS_STATE_001", "Authoritative state unavailable", true);
         else {
           // Name and message only: request bodies and headers may carry credentials.

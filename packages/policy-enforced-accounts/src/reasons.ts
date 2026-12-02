@@ -87,4 +87,5 @@ export const PALISEC_REASON_MAP: Record<string, keyof typeof REASONS> = {
   PS_PAY_006: "DENY_RULE",
   PS_PAY_007: "OVER_TX_CAP",
   PS_PAY_008: "APPROVAL_RISK",
+  PS_MANDATE_001: "DENY_RULE",
 };

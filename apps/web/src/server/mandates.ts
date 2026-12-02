@@ -6,7 +6,9 @@ import {
   policyInsideEnvelope,
   proposalTypedData,
   replayBalances,
+  snapshotWeight,
   summarizeChanges,
+  treasuryLockViolation,
   tally,
   validateChange,
   validateEnvelope,
@@ -18,11 +20,11 @@ import {
   type PolicyChange,
   type VoteChoice,
 } from "@palisec/policy-schema";
-import { createPublicClient, isAddress, parseAbi, parseAbiItem, recoverTypedDataAddress, type Address, type Hex } from "viem";
+import { createPublicClient, getAddress, isAddress, parseAbi, parseAbiItem, recoverTypedDataAddress, type Address, type Hex } from "viem";
 import type { MemberContext } from "./access";
 import { CHAINS, chainTransport, type ChainId } from "./config";
 import { db, type Row } from "./db";
-import { assertLockKept } from "./treasury";
+import { assertLockKept, lockError } from "./treasury";
 import { afterChange } from "./events";
 import { BadRequest, HttpError, logEvent } from "./http";
 import { applyDue, cancelPending, orgDelays, requestPending } from "./pending";
@@ -49,6 +51,43 @@ const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)", "f
 const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const E18 = 10n ** 18n;
+
+/**
+ * Who votes: $PALISEC holders (the default), or with token "project" the holders of the project token the
+ * account's treasury guard protects. A project token must have 18 decimals and a start block at or before its
+ * first transfer; the snapshot is rebuilt from that block and must match the chain now, or nothing is created.
+ */
+async function mandateToken(policy: Policy, body: Record<string, unknown>): Promise<{ address: Address; symbol: string; startBlock: bigint }> {
+  const kind = body.token ?? "palisec";
+  if (kind === "palisec") return PALISEC_TOKEN;
+  if (kind !== "project") throw new BadRequest('token must be "palisec" or "project"');
+  const g = policy.treasury_guard;
+  if (!g?.enabled) throw new HttpError(409, "PS_POLICY_001", "token \"project\" needs the agent's policy to have a treasury guard on");
+  const start = typeof body.token_start_block === "string" || typeof body.token_start_block === "number" ? String(body.token_start_block) : "";
+  if (!/^[1-9][0-9]{0,15}$/.test(start)) throw new BadRequest("token_start_block must be the block of the project token's deployment");
+  const c = client(PALISEC_TOKEN.chainId);
+  const address = g.project_token as Address;
+  const META = parseAbi(["function decimals() view returns (uint8)", "function symbol() view returns (string)"]);
+  let decimals: number, symbol: string, latest: bigint;
+  try {
+    [decimals, symbol, latest] = await Promise.all([
+      c.readContract({ address, abi: META, functionName: "decimals" }),
+      c.readContract({ address, abi: META, functionName: "symbol" }),
+      c.getBlockNumber(),
+    ]);
+  } catch {
+    throw new HttpError(503, "PS_STATE_001", "The project token could not be read; no mandate was created.", true);
+  }
+  if (decimals !== 18) throw new HttpError(422, "PS_POLICY_001", "The project token must have 18 decimals");
+  if (!/^[A-Za-z0-9$._-]{1,16}$/.test(symbol)) throw new HttpError(422, "PS_POLICY_001", "The project token's symbol must be 1-16 letters, digits or $._-");
+  if (BigInt(start) > latest) throw new BadRequest("token_start_block is in the future");
+  try {
+    await snapshotHolders(PALISEC_TOKEN.chainId, address, BigInt(start), latest);
+  } catch (e) {
+    throw new HttpError(422, "PS_STATE_001", `The project token's holders could not be rebuilt from block ${start} (${(e as Error).message.slice(0, 120)}); no mandate was created.`);
+  }
+  return { address: getAddress(address), symbol, startBlock: BigInt(start) };
+}
 
 function client(chainId: number) {
   if (!CHAINS[chainId as ChainId]?.enabled) throw new HttpError(503, "PS_CHAIN_001", "Chain unavailable", true);
@@ -119,11 +158,12 @@ export async function createMandate(ctx: MemberContext, body: Record<string, unk
   if (Number(agent.chain_id) !== PALISEC_TOKEN.chainId) throw new BadRequest("Mandates run on Robinhood Chain mainnet, where $PALISEC is");
   const inside = policyInsideEnvelope(agent.document as Policy, envelope);
   if (inside) throw new HttpError(409, "PS_POLICY_001", `The agent's current policy is outside this envelope (${inside}). Tighten the policy or widen the envelope first.`);
+  const token = await mandateToken(agent.document as Policy, body);
   const rows = await db()`
     WITH m AS (
       INSERT INTO mandates (org_id, agent_id, policy_id, slug, name, chain_id, token, token_symbol, token_start_block, voting_period_seconds, quorum, pass_bps, proposer_min, envelope, demo, created_by)
-      VALUES (${ctx.orgId}::uuid, ${agent.id}::uuid, ${agent.policy_id}::uuid, ${slug}, ${name}, ${PALISEC_TOKEN.chainId}::int, ${PALISEC_TOKEN.address}, ${PALISEC_TOKEN.symbol},
-        ${PALISEC_TOKEN.startBlock.toString()}::bigint, ${period}::int, ${quorum.toString()}::numeric, ${passBps}::int, ${proposerMin.toString()}::numeric,
+      VALUES (${ctx.orgId}::uuid, ${agent.id}::uuid, ${agent.policy_id}::uuid, ${slug}, ${name}, ${PALISEC_TOKEN.chainId}::int, ${token.address}, ${token.symbol},
+        ${token.startBlock.toString()}::bigint, ${period}::int, ${quorum.toString()}::numeric, ${passBps}::int, ${proposerMin.toString()}::numeric,
         ${JSON.stringify(envelope)}::text::jsonb, ${body.demo === true}, ${ctx.user.userId}::uuid)
       ON CONFLICT DO NOTHING RETURNING id, org_id
     ), e AS (
@@ -234,13 +274,32 @@ export async function createProposal(slug: string, body: Record<string, unknown>
   await assertPolicyControl(current.doc);
   const compiled = compileProposal(current.doc, change, m.envelope as MandateEnvelope);
   if (!compiled.ok) throw new HttpError(422, "PS_POLICY_001", compiled.reason);
-  // Treasury guard: a vote cannot loosen a locked guard, so such a proposal never opens.
-  assertLockKept(current.doc, compiled.document);
   if (typeof body.nonce !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(body.nonce)) throw new BadRequest("nonce must be 1-64 characters");
   if (typeof body.proposer !== "string" || !isAddress(body.proposer)) throw new BadRequest("proposer must be an address");
   if (typeof body.signature !== "string" || !/^0x[0-9a-fA-F]{130}$/.test(body.signature)) throw new BadRequest("signature must be a 65-byte hex signature");
   const signer = await recoverTypedDataAddress({ ...proposalTypedData(Number(m.chain_id), { mandate: slug, title, change: canonicalJson(change), nonce: body.nonce }), signature: body.signature as Hex });
   if (signer.toLowerCase() !== body.proposer.toLowerCase()) throw new HttpError(401, "PS_AUTH_001", "The signature is not the proposer's");
+  // Treasury guard: a vote cannot loosen a locked guard, so such a proposal never opens. The signed refusal is
+  // recorded (public on the mandate page), and nothing reaches the policy or the account.
+  const locked = treasuryLockViolation(current.doc, compiled.document, Math.floor(Date.now() / 1000));
+  if (locked) {
+    const err = lockError(locked, current.doc.treasury_guard!.locked_until);
+    const proposer = body.proposer.toLowerCase();
+    const [ref] = await db()`
+      WITH r AS (
+        INSERT INTO mandate_refusals (mandate_id, title, change, proposer, proposer_signature, nonce, reason_code, message, policy_version)
+        VALUES (${m.id}::uuid, ${title}, ${JSON.stringify(change)}::text::jsonb, ${proposer}, ${body.signature}, ${body.nonce}, ${err.code}, ${err.message}, ${current.version}::int)
+        ON CONFLICT (mandate_id, proposer, nonce) DO NOTHING
+        RETURNING id, refused_at
+      ), e AS (
+        INSERT INTO audit_events (org_id, actor_user_id, type, detail)
+        SELECT ${m.org_id}::uuid, NULL, 'mandate.proposal_refused', jsonb_build_object('mandate', ${slug}::text, 'refusal_id', r.id, 'change', ${JSON.stringify(change)}::text::jsonb, 'proposer', ${proposer}::text, 'reason_code', ${err.code}::text) FROM r
+      )
+      SELECT id, refused_at FROM r
+      UNION ALL SELECT id, refused_at FROM mandate_refusals WHERE mandate_id = ${m.id}::uuid AND proposer = ${proposer} AND nonce = ${body.nonce}
+      LIMIT 1`;
+    throw new HttpError(422, err.code, err.message, false, { refusal_id: ref?.id ?? null, refused_at: ref ? new Date(ref.refused_at).toISOString() : null, opened: false });
+  }
   const c = client(Number(m.chain_id));
   // Fixed now, before any vote can be cast: the latest block, whose state is read and cross-checked at once.
   const snapshotBlock = await c.getBlockNumber();
@@ -302,8 +361,9 @@ export async function submitVote(slug: string, pid: string, body: Record<string,
   // A signature for another mandate, proposal, choice or snapshot recovers to some other address.
   if (signer.toLowerCase() !== body.voter.toLowerCase()) throw new HttpError(401, "PS_AUTH_001", "The signature does not match this voter, proposal, choice and snapshot block");
   const voter = body.voter.toLowerCase();
-  const weight = BigInt((p.holders as Record<string, string>)[voter] ?? "0");
-  if (weight === 0n) throw new HttpError(403, "PS_AUTH_001", "This address held no tokens at the snapshot block, so it has no voting power on this proposal");
+  // Weight is the balance at the snapshot block, fixed when the proposal opened: tokens bought or moved in later never count.
+  const { weight, code } = snapshotWeight(p.holders as Record<string, string>, voter);
+  if (code) throw new HttpError(403, code, `This address held none of the token at the snapshot block (${p.snapshot_block}), when the proposal opened, so it has no voting power on it`, false, { snapshot_block: String(p.snapshot_block), weight: "0" });
   const [r] = await db()`
     INSERT INTO mandate_votes (proposal_id, voter, choice, signature, weight)
     SELECT ${pid}::uuid, ${voter}, ${choice}, ${body.signature}, ${weight.toString()}::numeric
@@ -424,6 +484,9 @@ export async function publicMandate(slug: string) {
   const decisions = await db()`
     SELECT id, decision, reason_code, transaction_hash, execution_success, created_at FROM operations
     WHERE agent_id = ${m.agent_id}::uuid ORDER BY created_at DESC LIMIT 15`;
+  const refusals = await db()`
+    SELECT id, title, change, proposer, reason_code, message, policy_version, refused_at FROM mandate_refusals
+    WHERE mandate_id = ${m.id}::uuid ORDER BY refused_at DESC LIMIT 20`;
   const doc = ag?.document as Policy | undefined;
   return {
     slug: m.slug,
@@ -445,8 +508,25 @@ export async function publicMandate(slug: string) {
           approval_threshold_usd_micros: doc.human_approval.usd_threshold_micros,
           allowlist: doc.contracts.allowlist.map((e) => ({ address: e.address, selectors: e.selectors })),
           denylist: doc.contracts.denylist,
+          treasury_guard: doc.treasury_guard?.enabled
+            ? {
+                project_token: doc.treasury_guard.project_token,
+                daily_sell_cap: doc.treasury_guard.daily_sell_cap,
+                locked_until: doc.treasury_guard.locked_until > 0 ? new Date(doc.treasury_guard.locked_until * 1000).toISOString().replace(".000Z", "Z") : null,
+              }
+            : null,
         }
       : null,
+    refused: refusals.map((r) => ({
+      id: r.id,
+      title: r.title,
+      change: r.change,
+      proposer: r.proposer,
+      reason_code: r.reason_code,
+      message: r.message,
+      policy_version: Number(r.policy_version),
+      refused_at: new Date(r.refused_at).toISOString(),
+    })),
     proposals: proposals.map((p) => {
       const live = tally({ rules: { quorum: String(m.quorum), pass_bps: Number(m.pass_bps) }, votes: (p.votes as Row[]).map((v) => ({ voter: v.voter, choice: v.choice, weight: v.weight })) });
       return {

@@ -31,6 +31,7 @@ const ACTIONS = [
   ["set_max_transaction_value", "Largest ETH value per transaction"],
   ["set_hourly_budget", "Hourly spend, ETH and tokens"],
   ["set_approval_threshold", "Above this, a person signs"],
+  ["set_daily_sell_cap", "Treasury sells per day, never raised while locked"],
   ["pause_risk", "Pause the agent"],
 ];
 

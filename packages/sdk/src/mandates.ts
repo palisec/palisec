@@ -4,7 +4,7 @@
  */
 import { proposalTypedData, tally, voteTypedData, type Tally, type VoteChoice } from "./schema";
 
-export { proposalTypedData, voteTypedData, tally, VOTE_CHOICES, type MandateChange, type MandateEnvelope, type Tally, type VoteChoice } from "./schema";
+export { proposalTypedData, voteTypedData, tally, snapshotWeight, proposalLockViolation, VOTE_CHOICES, type MandateChange, type MandateEnvelope, type Tally, type VoteChoice } from "./schema";
 
 /** Anything that signs EIP-712 typed data (a viem account or wallet client, ethers via fromEthers). */
 export interface MandateSigner {

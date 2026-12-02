@@ -64,3 +64,10 @@ def tally_vote_file(file: dict[str, Any]) -> dict[str, Any]:
     r = file["proposal"].get("result") or {}
     matches = not r or all(r.get(k) == t[k] for k in ("for", "against", "abstain", "passed"))
     return {"tally": t, "weights_match_snapshot": weights_ok, "matches_published_result": matches}
+
+
+def snapshot_weight(holders: dict[str, str], voter: str) -> dict[str, Any]:
+    """A voter's weight: the balance at the proposal's snapshot block, fixed when it opened. Tokens bought or moved
+    in later never count; an address that held none at the snapshot cannot vote (PS_MANDATE_001)."""
+    weight = int(holders.get(voter.lower(), "0"))
+    return {"weight": weight, "code": "PS_MANDATE_001" if weight == 0 else None}

@@ -470,6 +470,18 @@
  },
  {
   "kind": "heading",
+  "title": "Who votes",
+  "href": "/docs/mandates#voting-token",
+  "parent": "Holder mandates"
+ },
+ {
+  "kind": "heading",
+  "title": "Votes and a locked treasury guard",
+  "href": "/docs/mandates#locked-guard",
+  "parent": "Holder mandates"
+ },
+ {
+  "kind": "heading",
   "title": "The snapshot",
   "href": "/docs/mandates#snapshot",
   "parent": "Holder mandates"
@@ -1389,6 +1401,12 @@
   "title": "PS_PAY_008",
   "href": "/docs/errors#PS_PAY_008",
   "detail": "Permit2 approval unlimited or above the policy's cap"
+ },
+ {
+  "kind": "code",
+  "title": "PS_MANDATE_001",
+  "href": "/docs/errors#PS_MANDATE_001",
+  "detail": "No voting power: the address held none of the token at the proposal's snapshot block"
  },
  {
   "kind": "address",

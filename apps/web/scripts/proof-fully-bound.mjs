@@ -8,12 +8,17 @@
  * never printed. Stages that send a transaction need --send.
  *
  *   keys · safe · policy · before · bad · timelock · swap · after      (STATE=<path> BASE_URL=… RPC_URL=… [--send])
+ *   registry · declare      publish the policy: allowlist the ERC-8511 registry v3 declare (a loosening, after the
+ *                           delay), then the Safe declares Palisec there (co-signed) and Palisec publishes the policy.
+ *                           REGISTRY_KEYS=<path> names Palisec's publisher and receipt signer keys (addresses only are used).
  *
  * With FORK=1 the RPC is a local fork of Robinhood Chain mainnet and the recovery key is funded there for free.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { concatHex, createPublicClient, createWalletClient, encodeAbiParameters, encodeFunctionData, formatEther, getAddress, http, parseAbi, parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { createPalisec } from "../../../packages/sdk/dist/index.js";
+import { REGISTRY_ABI, REGISTRY_ADDRESSES } from "../../../packages/policy-enforced-accounts/dist/index.js";
 
 const BASE = (process.env.BASE_URL ?? "https://palisec.tech").replace(/\/+$/, "");
 const RPC = process.env.RPC_URL ?? "https://rpc.mainnet.chain.robinhood.com";
@@ -31,6 +36,17 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 const LOCK_DAYS = 14;
 const DELAY_MARGIN = 7 * 86400;
 const CAP = (1000n * 10n ** 18n).toString();
+const REGISTRY = REGISTRY_ADDRESSES[4663];
+const COSIGNER = "0x628FdA166280b9E2C5E5FBD89fDDDaCe626d8ec7";
+const MIN_DELAY = 900;
+const SIGNER_TYPE = 1;
+function declareData() {
+  if (!process.env.REGISTRY_KEYS) throw new Error("REGISTRY_KEYS=<path> is required for the registry stages");
+  const k = JSON.parse(readFileSync(process.env.REGISTRY_KEYS, "utf8"));
+  const publisher = privateKeyToAccount(k.publisher).address;
+  const receiptSigner = privateKeyToAccount(k.receipt).address;
+  return encodeFunctionData({ abi: REGISTRY_ABI, functionName: "declare", args: [COSIGNER, publisher, receiptSigner, MIN_DELAY, SIGNER_TYPE] });
+}
 
 const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {};
 const save = () => writeFileSync(STATE, JSON.stringify(state, null, 2));
@@ -192,6 +208,41 @@ if (stage === "keys") {
   proof.swap = { at: utc(), operation_id: r.operation_id, decision: r.decision, tx: txUrl(hash), owners, status_after: done.body.recovery?.state ?? null };
   save();
   console.log(`${utc()}  swap: decision ${r.operation_id} ${r.decision} → ${txUrl(hash)} · owners ${owners.join(", ")} · ${done.body.recovery?.state}`);
+} else if (stage === "registry") {
+  const cookie = await signIn();
+  const p = await call("GET", `/policies/${state.policy_id}`, { cookie });
+  const doc = JSON.parse(JSON.stringify(p.body.active_document));
+  const selector = declareData().slice(0, 10);
+  if (!doc.contracts.allowlist.some((a) => a.address.toLowerCase() === REGISTRY.toLowerCase())) doc.contracts.allowlist.push({ address: REGISTRY, selectors: [selector], require_verified_code: true });
+  delete doc.status;
+  delete doc.version;
+  const s = await call("PUT", `/policies/${state.policy_id}`, { cookie, body: { document: doc } });
+  if (s.body.draft_errors?.length || !s.body.draft_hash) throw new Error(JSON.stringify(s.body).slice(0, 300));
+  const a = await call("POST", `/policies/${state.policy_id}/activate`, { cookie, body: { confirm: true, draft_hash: s.body.draft_hash } });
+  proof.registry = { at: utc(), state: a.body.state ?? a.body.outcome ?? null, effective_at: a.body.effective_at ?? null };
+  save();
+  console.log(`${utc()}  registry declare allowlisted: ${a.status} ${JSON.stringify(proof.registry)}`);
+} else if (stage === "declare") {
+  if (!needSend("the Safe declares Palisec on the ERC-8511 registry v3 (co-signed, gas from the Safe), then Palisec publishes the policy")) process.exit(0);
+  if (!state.api_key) {
+    const k = await call("POST", `/agents/${state.agent_id}/credentials`, { cookie: await signIn(), body: { label: "registry declare" } });
+    if (!k.body.secret) throw new Error(`credential ${k.status}`);
+    state.api_key = k.body.secret;
+    save();
+  }
+  const c = createPalisec({ apiKey: state.api_key, baseUrl: `${BASE}/api/v1`, maxRetries: 0 });
+  const { operation, execution } = await c.executeWithSmartAccount(agentKey, { to: REGISTRY, data: declareData(), gasLimit: 250_000 });
+  let ex = execution;
+  const until = Date.now() + 180_000;
+  while (ex.status === "submitted" && Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 3000));
+    ex = await c.getExecution(operation.operationId);
+  }
+  const r = await call("POST", "/public/peaa/sync");
+  const mine = (r.body.results ?? []).find((x) => x.account?.toLowerCase() === state.safe.toLowerCase());
+  proof.declare = { at: utc(), operation_id: operation.operationId, decision: operation.decision, tx: ex.transactionHash ? txUrl(ex.transactionHash) : null, status: ex.status, published: mine?.sent?.map((x) => ({ kind: x.kind, tx: txUrl(x.tx) })) ?? [] };
+  save();
+  console.log(`${utc()}  declare: decision ${operation.operationId} ${operation.decision} → ${ex.status} ${proof.declare.tx ?? ""} · published ${JSON.stringify(proof.declare.published)}${mine?.skipped ? ` (${mine.skipped})` : ""}`);
 } else {
-  console.log("stages: keys | safe | policy | before | bad | timelock | swap | after");
+  console.log("stages: keys | safe | policy | before | bad | timelock | swap | after | registry | declare");
 }
