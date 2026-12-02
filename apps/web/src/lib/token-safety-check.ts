@@ -58,7 +58,10 @@ export function parseQproof(body: unknown, token: string, held: boolean): TokenS
   const iso = typeof freshness.checkedAt === "string" ? freshness.checkedAt : typeof b.checkedAt === "string" ? b.checkedAt : null;
   const ms = iso ? Date.parse(iso) : NaN;
   const staleFlags = [b.stale, freshness.stale];
-  const link = rec(b.links).report;
+  // The exact report version the verdict comes from when QHooks gives one, else the token's report page.
+  const links = rec(b.links);
+  const onQhooks = (v: unknown): v is string => typeof v === "string" && v.startsWith(`${QPROOF_HOST}/`);
+  const link = onQhooks(links.reportVersion) ? links.reportVersion : links.report;
   const sellable = rec(b.keyNumbers).sellable;
   const flags = Array.isArray(verdict.flags)
     ? verdict.flags
@@ -76,7 +79,7 @@ export function parseQproof(body: unknown, token: string, held: boolean): TokenS
     stale: staleFlags.some((s) => s === true) || staleFlags.every((s) => typeof s !== "boolean"),
     checked_at: Number.isFinite(ms) ? Math.floor(ms / 1000) : null,
     block: Number.isInteger(freshness.block) ? (freshness.block as number) : null,
-    report_url: typeof link === "string" && link.startsWith(`${QPROOF_HOST}/`) ? link : null,
+    report_url: onQhooks(link) ? link : null,
     flags,
   };
 }

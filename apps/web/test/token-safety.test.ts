@@ -51,6 +51,16 @@ describe("QProof answers become engine input; anything unclear is never clear", 
     assert.equal(r.required_missing, 1);
     assert.equal(parseQproof(answer({ verdict: { level: "incomplete", counts: { requiredMissing: 1 } } }), T, false).required_missing, 1);
   });
+  it("keeps the exact report version when QHooks gives one", () => {
+    const v = `https://qhooks.com/proof/robinhood/${T}/b19a84cf-7c43-471f-a482-fdc0ea7e72a9`;
+    assert.equal(parseQproof(answer({ links: { report: `https://qhooks.com/proof/robinhood/${T}`, reportVersion: v } }), T, false).report_url, v);
+    assert.equal(parseQproof(answer({ links: { report: `https://qhooks.com/proof/robinhood/${T}`, reportVersion: "https://evil.example/x" } }), T, false).report_url, `https://qhooks.com/proof/robinhood/${T}`);
+  });
+  it("optional checks not read do not make a clear report incomplete", () => {
+    const r = parseQproof(answer({ verdict: { level: "clear", flags: [], counts: { clear: 23, incomplete: 5, requiredMissing: 0, optionalMissing: 5, total: 36 } } }), T, false);
+    assert.equal(r.level, "clear");
+    assert.equal(r.required_missing, 0);
+  });
   it("a report link off QHooks is dropped, a bad time is null", () => {
     const r = parseQproof(answer({ links: { report: "https://evil.example/x" }, freshness: { checkedAt: "soon", block: "1" }, checkedAt: "soon" }), T, false);
     assert.equal(r.report_url, null);
