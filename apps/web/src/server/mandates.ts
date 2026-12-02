@@ -51,8 +51,12 @@ const LOG_STEP = 9_999_999n;
 const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)", "function totalSupply() view returns (uint256)"]);
 const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
-/** Refused proposals kept per mandate per hour; more are refused the same way but not stored. */
-const REFUSALS_PER_HOUR = 20;
+/**
+ * Refused proposals kept per hour: per proposer, so one holder cannot crowd out the others, and per mandate as a
+ * ceiling. More are refused the same way but not stored. Concurrent requests can pass a limit by a few rows at most.
+ */
+const REFUSALS_PER_PROPOSER_HOUR = 5;
+const REFUSALS_PER_MANDATE_HOUR = 50;
 const E18 = 10n ** 18n;
 
 /**
@@ -270,8 +274,8 @@ export async function createProposal(slug: string, body: Record<string, unknown>
   if (locked) {
     const err = lockError(locked, current.doc.treasury_guard!.locked_until);
     const proposer = body.proposer.toLowerCase();
-    // Recorded (and shown publicly) only for a proposer who holds the proposer minimum now, and at most
-    // REFUSALS_PER_HOUR per mandate: anyone else gets the same refusal, with nothing stored.
+    // Recorded (and shown publicly) only for a proposer who holds the proposer minimum now, within the hourly
+    // limits below: anyone else gets the same refusal, with nothing stored.
     let holds = 0n;
     try {
       holds = await client(Number(m.chain_id)).readContract({ address: m.token as Address, abi: ERC20, functionName: "balanceOf", args: [proposer as Address] });
@@ -284,7 +288,8 @@ export async function createProposal(slug: string, body: Record<string, unknown>
       WITH r AS (
         INSERT INTO mandate_refusals (mandate_id, title, change, proposer, proposer_signature, nonce, reason_code, message, policy_version)
         SELECT ${m.id}::uuid, ${title}, ${JSON.stringify(change)}::text::jsonb, ${proposer}, ${body.signature}, ${body.nonce}, ${err.code}, ${err.message}, ${current.version}::int
-        WHERE (SELECT count(*) FROM mandate_refusals WHERE mandate_id = ${m.id}::uuid AND refused_at > now() - interval '1 hour') < ${REFUSALS_PER_HOUR}
+        WHERE (SELECT count(*) FROM mandate_refusals WHERE mandate_id = ${m.id}::uuid AND proposer = ${proposer} AND refused_at > now() - interval '1 hour') < ${REFUSALS_PER_PROPOSER_HOUR}
+          AND (SELECT count(*) FROM mandate_refusals WHERE mandate_id = ${m.id}::uuid AND refused_at > now() - interval '1 hour') < ${REFUSALS_PER_MANDATE_HOUR}
         ON CONFLICT (mandate_id, proposer, nonce) DO NOTHING
         RETURNING id, refused_at
       ), e AS (
