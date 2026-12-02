@@ -1,0 +1,109 @@
+{
+  "network": "Robinhood Chain mainnet (4663)",
+  "run_at": "2026-12-02T16:35:29Z",
+  "slug": "holder-votes-demo",
+  "account": "0x28a2a3C8B9f0a9FE24e5d102B482b033A2B32679",
+  "cosigner": "0x628FdA166280b9E2C5E5FBD89fDDDaCe626d8ec7",
+  "token": {
+    "address": "0x0b7d02c0DfebbfB79D0416685Ec06987b9359513",
+    "tx": "https://robinhoodchain.blockscout.com/tx/0x127e12046f54e9ff932b5f5f038eafed1fee0f7e6c6c5412a15c07c3491642c6",
+    "block": "128300177"
+  },
+  "safe": {
+    "tx": "https://robinhoodchain.blockscout.com/tx/0x4f9607b27b9b84c2110a4efe6cfff322c995112b891bae1c20823ad0fec31484",
+    "tokens_tx": "https://robinhoodchain.blockscout.com/tx/0xb2ef88f8f66cdf4609c41918f03cb5c10b5b271fb0abbe61736eb9064c6c331d"
+  },
+  "policy": {
+    "at": "2026-12-02T16:37:07Z",
+    "version": 1,
+    "daily_sell_cap": "1000000000000000000000",
+    "locked_until": "2027-01-01T16:37:05Z",
+    "venue": "0xF295b6c7849BC16dd84D545530CD9267D152e5dA"
+  },
+  "mandate": {
+    "voting_seconds": 300,
+    "envelope_max_daily_sell": "5000000000000000000000",
+    "voterA": "0xd69029d6a1383B563A53b4C8E3A7d19D59166155",
+    "voterB": "0xE50a20608C8abC1E7ef6f13964aDc15FBE0a18B2",
+    "voterA_tx": "https://robinhoodchain.blockscout.com/tx/0xf2f7880a23b3930a47b4cd6dbe45b32f817ec1caa74aad0079415bcd0103ded0",
+    "voterB_tx": "https://robinhoodchain.blockscout.com/tx/0x3193ae2ed72fdbd45274ff8cce9e2f77015c04d30d45e37bd6650d6ac0f7448f"
+  },
+  "loosen": {
+    "at": "2026-12-02T17:23:42Z",
+    "reason_code": "PS_TREASURY_005",
+    "message": "The treasury guard is locked until 2027-01-01T16:37:05Z; loosening is rejected: 1 loosening, 0 tightening: daily sell cap (amount) raised.",
+    "refusal_id": "d73623f6-0bfe-4374-b70b-0633d344336c",
+    "policy_version": 1,
+    "daily_sell_cap_after": "1000000000000000000000",
+    "safe_nonce_before": "0",
+    "safe_nonce_after": "0"
+  },
+  "sell_before": {
+    "at": "2026-12-02T17:23:44Z",
+    "decision": "ALLOW"
+  },
+  "tighten": {
+    "at": "2026-12-02T17:23:48Z",
+    "proposal_id": "7fb09725-a098-4704-843f-1d767bf4f09d",
+    "number": 1,
+    "snapshot_block": "128328541",
+    "closes_at": "2026-12-02T17:28:48.554Z"
+  },
+  "buyin": {
+    "at": "2026-12-02T17:23:56Z",
+    "late": "0x393d0A35636F47F699E325dd3510965f0554c82e",
+    "late_tx": "https://robinhoodchain.blockscout.com/tx/0x7ae9f5f0e70dd3c33bea6794c9b9c83ff6f5186b7be04bd724758daa7923d95c",
+    "voterB_more_tx": "https://robinhoodchain.blockscout.com/tx/0x71ee4207509dcb31fe78b2e2997faa8dd08cfa9bec365b17a9deb79bf0e7bcde",
+    "block": "128328636",
+    "voterB_balance_now": "6000000000000000000000"
+  },
+  "votes": {
+    "voterA": {
+      "address": "0xd69029d6a1383B563A53b4C8E3A7d19D59166155",
+      "http": 200,
+      "weight": "6000000000000000000000",
+      "reason_code": null,
+      "message": null
+    },
+    "voterB": {
+      "address": "0xE50a20608C8abC1E7ef6f13964aDc15FBE0a18B2",
+      "http": 200,
+      "weight": "4000000000000000000000",
+      "reason_code": null,
+      "message": null
+    },
+    "late": {
+      "address": "0x393d0A35636F47F699E325dd3510965f0554c82e",
+      "http": 403,
+      "weight": null,
+      "reason_code": "PS_MANDATE_001",
+      "message": "This address held none of the token at the snapshot block (128328541), when the proposal opened, so it has no voting power on it"
+    }
+  },
+  "close": {
+    "state": "passed",
+    "applied": "applied",
+    "policy_version": 2,
+    "tally": {
+      "for": "10000000000000000000000",
+      "cast": "10000000000000000000000",
+      "quorum": "1000000000000000000000"
+    },
+    "daily_sell_cap_after": "500000000000000000000"
+  },
+  "sell_after": {
+    "at": "2026-12-02T17:29:12Z",
+    "operation_id": "e4bf3524-66fc-406b-8725-e69cf2a0afc2",
+    "decision": "DENY",
+    "reason_code": "PS_TREASURY_002",
+    "message": "0 sold in the last 24 hours + 800000000000000000000 now exceeds the daily cap of 500000000000000000000.",
+    "safe_nonce_before": "0",
+    "safe_nonce_after": "0"
+  },
+  "recount": [
+    "for 10,000 · against 0 · abstain 0 · cast 10,000 · quorum 1,000 reached",
+    "Recounted result: PASSED · published result: PASSED",
+    "Snapshot table rebuilt from chain logs: identical",
+    "RECOUNT MATCHES"
+  ]
+}

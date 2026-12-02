@@ -84,7 +84,7 @@ export default function MandatesDocsPage() {
         passes: it never opens, no snapshot is taken and nothing reaches the policy or the account. The signed refusal is recorded
         and shown on the mandate&apos;s public page with its ID (<code>PS_TREASURY_005</code>; the error body carries{" "}
         <code>refusal_id</code>). A passed vote is checked against the lock again before it applies. Lowering the cap is a
-        tightening and applies as soon as the vote passes.
+        tightening and applies as soon as the vote passes. Run end to end on mainnet: <Link href="/proof/holder-votes">holder votes proof</Link>.
       </p>
 
       <h2 id="snapshot">The snapshot</h2>
