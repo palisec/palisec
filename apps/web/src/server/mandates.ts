@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  classifyEnvelopeChange,
   classifyPolicyChange,
   compileProposal,
   outsideEnvelope,
@@ -50,6 +51,8 @@ const LOG_STEP = 9_999_999n;
 const ERC20 = parseAbi(["function balanceOf(address) view returns (uint256)", "function totalSupply() view returns (uint256)"]);
 const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
+/** Refused proposals kept per mandate per hour; more are refused the same way but not stored. */
+const REFUSALS_PER_HOUR = 20;
 const E18 = 10n ** 18n;
 
 /**
@@ -195,25 +198,7 @@ export async function setEnvelope(ctx: MemberContext, id: string, body: Record<s
   const next = body.envelope as MandateEnvelope;
   const [m] = await db()`SELECT envelope FROM mandates WHERE id = ${id}::uuid AND org_id = ${ctx.orgId}::uuid`;
   if (!m) throw new HttpError(404, "PS_REQUEST_001", "Mandate not found in this organization");
-  const cur = m.envelope as MandateEnvelope;
-  const notes: { path: string; kind: "loosening" | "tightening"; from: unknown; to: unknown; note: string }[] = [];
-  const cmp = (k: keyof MandateEnvelope, looserIfHigher: boolean, label: string) => {
-    const a = BigInt(cur[k] as string), b = BigInt(next[k] as string);
-    if (a !== b) notes.push({ path: `$.envelope.${k}`, kind: (b > a) === looserIfHigher ? "loosening" : "tightening", from: cur[k], to: next[k], note: `${label} ${b > a ? "raised" : "lowered"}` });
-  };
-  cmp("max_transaction_value_wei", true, "envelope per-transaction maximum");
-  cmp("max_hourly_budget_usd_micros", true, "envelope hourly budget maximum");
-  cmp("min_approval_threshold_usd_micros", false, "envelope approval threshold minimum");
-  if (cur.max_transaction_usd_micros !== next.max_transaction_usd_micros) {
-    // Absent means a vote cannot set it: adding the field allows more (loosening), removing it allows less.
-    const a = cur.max_transaction_usd_micros, b = next.max_transaction_usd_micros;
-    const looser = a === undefined || (b !== undefined && BigInt(b) > BigInt(a));
-    notes.push({ path: "$.envelope.max_transaction_usd_micros", kind: looser ? "loosening" : "tightening", from: a ?? null, to: b ?? null, note: b === undefined ? "envelope per-transaction USD maximum removed" : a === undefined ? "envelope per-transaction USD maximum set" : `envelope per-transaction USD maximum ${BigInt(b) > BigInt(a) ? "raised" : "lowered"}` });
-  }
-  const sel = (e: MandateEnvelope) => new Set(e.allowed_contracts.flatMap((c) => c.selectors.map((s) => `${c.address.toLowerCase()}:${s.toLowerCase()}`).concat(`${c.address.toLowerCase()}:*`)));
-  const a = sel(cur), b = sel(next);
-  for (const x of b) if (!a.has(x)) notes.push({ path: "$.envelope.allowed_contracts", kind: "loosening", from: null, to: x, note: `envelope now allows ${x}` });
-  for (const x of a) if (!b.has(x)) notes.push({ path: "$.envelope.allowed_contracts", kind: "tightening", from: x, to: null, note: `envelope no longer allows ${x}` });
+  const notes = classifyEnvelopeChange(m.envelope as MandateEnvelope, next);
   if (notes.length === 0) return getMandate(ctx, id);
   if (notes.some((n) => n.kind === "loosening")) {
     const delays = await orgDelays(ctx.orgId);
@@ -285,10 +270,21 @@ export async function createProposal(slug: string, body: Record<string, unknown>
   if (locked) {
     const err = lockError(locked, current.doc.treasury_guard!.locked_until);
     const proposer = body.proposer.toLowerCase();
+    // Recorded (and shown publicly) only for a proposer who holds the proposer minimum now, and at most
+    // REFUSALS_PER_HOUR per mandate: anyone else gets the same refusal, with nothing stored.
+    let holds = 0n;
+    try {
+      holds = await client(Number(m.chain_id)).readContract({ address: m.token as Address, abi: ERC20, functionName: "balanceOf", args: [proposer as Address] });
+    } catch {
+      throw new HttpError(503, "PS_STATE_001", "The proposer's balance could not be read; nothing was opened or recorded.", true);
+    }
+    const min = BigInt(m.proposer_min) > 0n ? BigInt(m.proposer_min) : 1n;
+    if (holds < min) throw new HttpError(422, err.code, err.message, false, { refusal_id: null, recorded: false, opened: false });
     const [ref] = await db()`
       WITH r AS (
         INSERT INTO mandate_refusals (mandate_id, title, change, proposer, proposer_signature, nonce, reason_code, message, policy_version)
-        VALUES (${m.id}::uuid, ${title}, ${JSON.stringify(change)}::text::jsonb, ${proposer}, ${body.signature}, ${body.nonce}, ${err.code}, ${err.message}, ${current.version}::int)
+        SELECT ${m.id}::uuid, ${title}, ${JSON.stringify(change)}::text::jsonb, ${proposer}, ${body.signature}, ${body.nonce}, ${err.code}, ${err.message}, ${current.version}::int
+        WHERE (SELECT count(*) FROM mandate_refusals WHERE mandate_id = ${m.id}::uuid AND refused_at > now() - interval '1 hour') < ${REFUSALS_PER_HOUR}
         ON CONFLICT (mandate_id, proposer, nonce) DO NOTHING
         RETURNING id, refused_at
       ), e AS (
@@ -298,7 +294,7 @@ export async function createProposal(slug: string, body: Record<string, unknown>
       SELECT id, refused_at FROM r
       UNION ALL SELECT id, refused_at FROM mandate_refusals WHERE mandate_id = ${m.id}::uuid AND proposer = ${proposer} AND nonce = ${body.nonce}
       LIMIT 1`;
-    throw new HttpError(422, err.code, err.message, false, { refusal_id: ref?.id ?? null, refused_at: ref ? new Date(ref.refused_at).toISOString() : null, opened: false });
+    throw new HttpError(422, err.code, err.message, false, { refusal_id: ref?.id ?? null, refused_at: ref ? new Date(ref.refused_at).toISOString() : null, recorded: Boolean(ref), opened: false });
   }
   const c = client(Number(m.chain_id));
   // Fixed now, before any vote can be cast: the latest block, whose state is read and cross-checked at once.

@@ -128,6 +128,42 @@ export function outsideEnvelope(change: MandateChange, env: MandateEnvelope): st
   }
 }
 
+export interface EnvelopeChange {
+  path: string;
+  kind: "loosening" | "tightening";
+  from: unknown;
+  to: unknown;
+  note: string;
+}
+
+/**
+ * How an envelope change moves what votes may do. Any loosening waits out the loosening delay. The optional
+ * maximums (per-transaction USD, daily sell cap) loosen when added or raised: absent means a vote cannot set them.
+ */
+export function classifyEnvelopeChange(cur: MandateEnvelope, next: MandateEnvelope): EnvelopeChange[] {
+  const notes: EnvelopeChange[] = [];
+  const cmp = (k: "max_transaction_value_wei" | "max_hourly_budget_usd_micros" | "min_approval_threshold_usd_micros", looserIfHigher: boolean, label: string) => {
+    const a = BigInt(cur[k]), b = BigInt(next[k]);
+    if (a !== b) notes.push({ path: `$.envelope.${k}`, kind: (b > a) === looserIfHigher ? "loosening" : "tightening", from: cur[k], to: next[k], note: `${label} ${b > a ? "raised" : "lowered"}` });
+  };
+  cmp("max_transaction_value_wei", true, "envelope per-transaction maximum");
+  cmp("max_hourly_budget_usd_micros", true, "envelope hourly budget maximum");
+  cmp("min_approval_threshold_usd_micros", false, "envelope approval threshold minimum");
+  const optional = (k: "max_transaction_usd_micros" | "max_daily_sell_amount", label: string) => {
+    const a = cur[k], b = next[k];
+    if (a === b) return;
+    const looser = a === undefined || (b !== undefined && BigInt(b) > BigInt(a));
+    notes.push({ path: `$.envelope.${k}`, kind: looser ? "loosening" : "tightening", from: a ?? null, to: b ?? null, note: b === undefined ? `${label} removed` : a === undefined ? `${label} set` : `${label} ${BigInt(b) > BigInt(a) ? "raised" : "lowered"}` });
+  };
+  optional("max_transaction_usd_micros", "envelope per-transaction USD maximum");
+  optional("max_daily_sell_amount", "envelope daily sell cap maximum");
+  const sel = (e: MandateEnvelope) => new Set(e.allowed_contracts.flatMap((c) => c.selectors.map((s) => `${lc(c.address)}:${lc(s)}`).concat(`${lc(c.address)}:*`)));
+  const a = sel(cur), b = sel(next);
+  for (const x of b) if (!a.has(x)) notes.push({ path: "$.envelope.allowed_contracts", kind: "loosening", from: null, to: x, note: `envelope now allows ${x}` });
+  for (const x of a) if (!b.has(x)) notes.push({ path: "$.envelope.allowed_contracts", kind: "tightening", from: x, to: null, note: `envelope no longer allows ${x}` });
+  return notes;
+}
+
 /** The whole policy must sit inside the envelope (checked again at compile time). */
 export function policyInsideEnvelope(p: Policy, env: MandateEnvelope): string | null {
   if (BigInt(p.limits.max_transaction_value_wei) > BigInt(env.max_transaction_value_wei)) return "per-transaction value above the envelope maximum";

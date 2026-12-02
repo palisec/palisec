@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  classifyEnvelopeChange,
   classifyPolicyChange,
   compileProposal,
   outsideEnvelope,
@@ -109,5 +110,26 @@ describe("voting weight is the snapshot when the proposal opens", () => {
     const snap = Object.fromEntries([...replayBalances(before)].map(([k, v]) => [k, v.toString()]));
     expect(snapshotWeight(snap, LATE)).toEqual({ weight: 0n, code: "PS_MANDATE_001" });
     expect(snapshotWeight(snap, LATE.toUpperCase().replace("0X", "0x"))).toEqual({ weight: 0n, code: "PS_MANDATE_001" });
+  });
+});
+
+describe("envelope changes", () => {
+  const base = envelopeFor(locked());
+  const kinds = (next: MandateEnvelope) => classifyEnvelopeChange(base, next).map((c) => `${c.path}:${c.kind}`);
+  it("raising or adding the daily sell cap maximum is a loosening (it waits out the delay)", () => {
+    expect(kinds({ ...base, max_daily_sell_amount: T(20000) })).toEqual(["$.envelope.max_daily_sell_amount:loosening"]);
+    const { max_daily_sell_amount: _, ...without } = base;
+    expect(classifyEnvelopeChange(without, base).map((c) => c.kind)).toEqual(["loosening"]);
+  });
+  it("lowering or removing it is a tightening", () => {
+    expect(kinds({ ...base, max_daily_sell_amount: T(100) })).toEqual(["$.envelope.max_daily_sell_amount:tightening"]);
+    const { max_daily_sell_amount: _, ...without } = base;
+    expect(kinds(without)).toEqual(["$.envelope.max_daily_sell_amount:tightening"]);
+  });
+  it("the other fields keep their direction", () => {
+    expect(kinds({ ...base, min_approval_threshold_usd_micros: "1" })).toEqual(["$.envelope.min_approval_threshold_usd_micros:tightening"]);
+    expect(classifyEnvelopeChange({ ...base, min_approval_threshold_usd_micros: "5" }, { ...base, min_approval_threshold_usd_micros: "1" })[0]!.kind).toBe("loosening");
+    expect(kinds({ ...base, max_transaction_usd_micros: "1" })).toEqual(["$.envelope.max_transaction_usd_micros:loosening"]);
+    expect(kinds(base)).toEqual([]);
   });
 });
