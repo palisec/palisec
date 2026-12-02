@@ -94,7 +94,7 @@ async function run(key, out) {
     const request_id = `qproof_${token.slice(2, 10)}_${Date.now().toString(36)}`;
     const r = await api("POST", "/operations", {
       key,
-      body: { request_id, chain_id: CHAIN, to: tx.to, value_wei: String(tx.value ?? "0"), data: tx.data, gas_limit: 600000, deadline: Math.floor(Date.now() / 1000) + 300 },
+      body: { request_id, chain_id: CHAIN, to: tx.to, value_wei: BigInt(tx.value ?? 0).toString(), data: tx.data, gas_limit: 600000, deadline: Math.floor(Date.now() / 1000) + 300 },
     });
     const check = (r.body.checks ?? []).find((c) => c.id === "token_safety") ?? null;
     results.push({

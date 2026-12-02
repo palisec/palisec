@@ -4,6 +4,7 @@ import { pageOpenGraph } from "@/lib/seo";
 import { Label, Result, Rows } from "@/components/line/parts";
 import { PageHead, Split } from "@/components/line/split";
 import run from "../../../../../proof/token-safety-mainnet.json";
+import reports from "../../../../../proof/token-safety-reports-mainnet.json";
 
 interface Report {
   token: string;
@@ -36,6 +37,24 @@ interface RunFile {
 
 const R = run as RunFile;
 
+/** The second run: current QHooks reports, each decision linked to the exact report it read. */
+interface ReportCase {
+  token: string;
+  label: string;
+  flag: string | null;
+  at: string;
+  operation_id: string;
+  decision: string;
+  reason_code: string | null;
+  message: string;
+  report: string;
+  level: string;
+  checked_at: number;
+  block: number | null;
+  optional_not_read: number;
+}
+const Q = reports as { run_at: string; max_report_age_seconds: number; results: ReportCase[]; no_report: { token: string; operation_id: string; reason_code: string } };
+
 export const metadata: Metadata = {
   title: "Token safety",
   description:
@@ -55,16 +74,19 @@ function ageAt(rep: Report, at: string) {
   return s >= 3600 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 60)} min`;
 }
 
-/** Cases the engines' tests cover that this run has no mainnet example of yet. */
-const PENDING = [
-  { what: "A current clear report", outcome: "Allowed", detail: "A clear, sellable report younger than the policy's maximum age passes the check." },
-  { what: "A token rated danger or not sellable", outcome: "Denied PS_TOKEN_001", detail: "Denied on every policy setting; on_incomplete and on_watch do not change it." },
-  { what: "QHooks not answering", outcome: "Denied PS_TOKEN_002", detail: "A timeout, an error or a malformed answer is no report, and no report is never clear." },
+/** Every outcome of the rule, and where it is shown on mainnet. */
+const OUTCOMES = [
+  { what: "A current clear report", outcome: "Allowed", detail: "A clear, sellable report younger than the policy's maximum age passes the check: $WATT above. Optional checks QHooks did not read do not make it incomplete; only a required check missing does.", where: "mainnet" },
+  { what: "A token rated danger or not sellable", outcome: "Denied PS_TOKEN_001", detail: "Denied on every policy setting; on_incomplete and on_watch do not change it: the seven copies of Palisec above.", where: "mainnet" },
+  { what: "A report older than the policy allows", outcome: "Denied PS_TOKEN_002", detail: "Never treated as clear: $WATT in the first run, below.", where: "mainnet" },
+  { what: "A required check missing", outcome: "Denied PS_TOKEN_002", detail: "A partial report is never clear: the recent launch in the first run, below.", where: "mainnet" },
+  { what: "QHooks not answering", outcome: "Denied PS_TOKEN_002", detail: `A timeout, an error, a report still being refreshed or a malformed answer is no report, and no report is never clear: QHooks was refreshing the report for ${Q.no_report.token} when it was first asked, and decision ${Q.no_report.operation_id} denied the buy. Asked again once the report was back, it was denied as Danger.`, where: "mainnet" },
 ];
 
 export default function TokenSafetyProofPage() {
-  const denied = R.results.filter((r) => r.decision === "DENY").length;
-  const decided = R.results.filter((r) => r.decision).length;
+  const all = [...Q.results, ...R.results];
+  const denied = all.filter((r) => r.decision === "DENY").length;
+  const allowed = all.filter((r) => r.decision === "ALLOW").length;
   return (
     <>
       <PageHead
@@ -82,15 +104,43 @@ export default function TokenSafetyProofPage() {
         left={<Label>Result</Label>}
         right={
           <div className="space-y-3">
-            <p className="t-big">{denied} / {decided} denied</p>
+            <p className="t-big">{allowed} allowed, {denied} denied</p>
             <p className="t-body">
-              Each case asks QHooks for an unsigned buy of 0.0001 ETH of one token from the demo account and sends it to palisec.tech as an operation, under a separate policy with token safety on (schema 1.8, maximum report age 6 hours, missing reports denied). Nothing was signed or sent to the chain: the decision is the result. Every decision keeps the QProof record it used.
+              Each case asks QHooks for an unsigned buy of 0.0001 ETH of one token from the demo account and sends it to palisec.tech as an operation, under a separate policy with token safety on (schema 1.8, maximum report age 6 hours, missing reports denied). Nothing was signed or sent to the chain: the decision is the result. Every decision keeps the QProof record it used, with the exact report version.
             </p>
           </div>
         }
       />
       <Split
-        left={<Label>Every case</Label>}
+        left={<Label>{`Current reports · ${utc(Q.run_at)}`}</Label>}
+        right={
+          <Rows>
+            {Q.results.map((r) => (
+              <li key={r.token} className="space-y-3 py-6">
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
+                  <h2 className="t-h3">{r.label}</h2>
+                  <Result kind={kind(r.decision)}>{`${r.decision} ${r.reason_code ?? ""}`.trim()}</Result>
+                </div>
+                <p className="font-mono text-[0.75rem] text-dim [overflow-wrap:anywhere]">Token {r.token}</p>
+                <p className="font-mono text-[0.8125rem] text-silver [overflow-wrap:anywhere]">
+                  QProof: {r.level}
+                  {r.flag ? ` · ${r.flag}` : ""}
+                  {r.optional_not_read ? ` · ${r.optional_not_read} optional checks not read, none required missing` : ""}
+                  {` · checked ${utcSec(r.checked_at)}`}
+                  {r.block !== null ? ` · block ${r.block}` : ""}
+                  {" · "}
+                  <a href={r.report} target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">{r.report.replace(/^https:\/\//, "")} ↗</a>
+                </p>
+                <p className="font-mono text-[0.75rem] text-dim [overflow-wrap:anywhere]">
+                  Decision {r.operation_id} · {utc(r.at)}. {r.message}
+                </p>
+              </li>
+            ))}
+          </Rows>
+        }
+      />
+      <Split
+        left={<Label>First run · stale and partial reports</Label>}
         right={
           <Rows>
             {R.results.map((r) => {
@@ -130,20 +180,20 @@ export default function TokenSafetyProofPage() {
         }
       />
       <Split
-        left={<Label>Tested, mainnet example next</Label>}
+        left={<Label>Every outcome</Label>}
         right={
           <div className="space-y-4">
             <p className="t-body">
-              These outcomes are covered by the unit and parity tests of both engines, not by this run: none of its tokens had a current clear report or a danger or not-sellable rating, and QHooks answered every report read. The mainnet examples are added here as soon as QHooks has the reports.
+              Every outcome is covered by the unit and parity tests of both engines, and each now has a mainnet decision on this page.
             </p>
             <Rows>
-              {PENDING.map((p) => (
+              {OUTCOMES.map((p) => (
                 <li key={p.what} className="flex flex-wrap items-baseline justify-between gap-3 py-4">
                   <div className="space-y-1">
                     <p className="t-body text-foam">{p.what}</p>
                     <p className="font-mono text-[0.75rem] text-dim">{p.detail}</p>
                   </div>
-                  <span className="font-mono text-[0.8125rem] text-dim">{p.outcome} · tests</span>
+                  <span className="font-mono text-[0.8125rem] text-dim">{p.outcome} · {p.where === "mainnet" ? "mainnet and tests" : "tests"}</span>
                 </li>
               ))}
             </Rows>
