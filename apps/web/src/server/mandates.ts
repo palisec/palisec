@@ -87,11 +87,19 @@ async function mandateToken(policy: Policy, body: Record<string, unknown>): Prom
   }
   if (decimals !== 18) throw new HttpError(422, "PS_POLICY_001", "The project token must have 18 decimals");
   if (!/^[A-Za-z0-9$._-]{1,16}$/.test(symbol)) throw new HttpError(422, "PS_POLICY_001", "The project token's symbol must be 1-16 letters, digits or $._-");
-  if (BigInt(start) > latest) throw new BadRequest("token_start_block is in the future");
-  try {
-    await snapshotHolders(PALISEC_TOKEN.chainId, address, BigInt(start), latest);
-  } catch (e) {
-    throw new HttpError(422, "PS_STATE_001", `The project token's holders could not be rebuilt from block ${start} (${(e as Error).message.slice(0, 120)}); no mandate was created.`);
+  if (BigInt(start) > latest - (latest > 5n ? 5n : 0n)) throw new BadRequest("token_start_block is in the future or within the last 5 blocks");
+  // A few blocks behind the head, read up to 4 times 2 s apart: public RPC nodes behind a load balancer can lag the
+  // newest block. Any mismatch on the last try still creates nothing (fail closed).
+  const at = latest > 5n ? latest - 5n : latest;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await snapshotHolders(PALISEC_TOKEN.chainId, address, BigInt(start), at);
+      break;
+    } catch (e) {
+      logEvent("warn", "mandate.token_check_failed", { attempt, message: (e as Error).message.slice(0, 200) });
+      if (attempt >= 4) throw new HttpError(422, "PS_STATE_001", `The project token's holders could not be rebuilt from block ${start}; no mandate was created.`, true);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
   }
   return { address: getAddress(address), symbol, startBlock: BigInt(start) };
 }

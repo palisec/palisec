@@ -12,8 +12,9 @@
  *   keys · token · safe · policy · mandate · loosen · tighten · buyin · vote · close · recount · status
  *   (STATE=<path> BASE_URL=… RPC_URL=… [FORK=1] [--send])
  *
- * With FORK=1 the RPC is a local fork of Robinhood Chain mainnet: keys are funded there for free and the token
- * is not sent for source verification.
+ * With FORK=1 the RPC is a local fork of Robinhood Chain mainnet: keys are funded there for free. The policy
+ * requires the token's source to be verified on Blockscout only with TOKEN_VERIFIED=1 (its source is in
+ * demo-token/).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -170,7 +171,7 @@ if (stage === "keys") {
     schema_version: "1.9",
     limits: { ...p.body.draft.limits, max_transaction_value_wei: "0", hourly_budget_usd_micros: "1000000", max_price_age_seconds: 120 },
     cooldowns: { identical_calldata_seconds: 0, identical_intent_seconds: 0 },
-    contracts: { default: "deny", allowlist: [{ address: state.token, selectors: ["0xa9059cbb"], require_verified_code: !FORK }], denylist: [] },
+    contracts: { default: "deny", allowlist: [{ address: state.token, selectors: ["0xa9059cbb"], require_verified_code: !FORK && process.env.TOKEN_VERIFIED === "1" }], denylist: [] },
     human_approval: { usd_threshold_micros: "1000000", require_for_unknown_methods: false },
     treasury_guard: {
       enabled: true, project_token: state.token, allowed_destinations: [], allowed_sell_venues: [K.venue.address],
