@@ -1,0 +1,59 @@
+{
+  "network": "Robinhood Chain mainnet (4663)",
+  "run_at": "2026-12-02T11:27:09Z",
+  "account": "0xe613A35e6bea93394Ed3e662e036e4b1Cf2E4C9F",
+  "agent_signer": "0xD55e9b42b4d48DB909E6a3ED25CCc7af9CfD51ce",
+  "cosigner": "0x628FdA166280b9E2C5E5FBD89fDDDaCe626d8ec7",
+  "recovery_owner": "0xDA251D6660A222277FD4602cf51d111F42A59aBE",
+  "merchant": "0x825048c08556E5B2a9BDaF28200b13C2A02caf99",
+  "price_usdg_units": "10000",
+  "resource_url": "https://facilitator.paywithtender.com/api/gas",
+  "safe": {
+    "at": "2026-12-02T11:27:09Z",
+    "tx": "https://robinhoodchain.blockscout.com/tx/0x7c1c8d44dd8836a8a60d1c1f131d1d78ea13f1d1469ab4b4a0fff9f89bc3d084"
+  },
+  "rule": {
+    "max_payment_usd_micros": "50000",
+    "max_fee_usd_micros": "50000",
+    "max_deadline_seconds": 300,
+    "max_allowance_usd_micros": "1000000",
+    "review_above_usd_micros": "1000000"
+  },
+  "approve_over_cap": {
+    "at": "2026-12-02T11:27:42Z",
+    "operation_id": "37c17ec1-22cf-4970-9627-2603662fb335",
+    "decision": "DENY",
+    "reason_code": "PS_PAY_008",
+    "message": "Approves $5.00 of 0x5fc5360d0400a0fd4f2af552add042d716f1d168 to Permit2, above the $1.00 cap for x402 payments."
+  },
+  "approve": {
+    "at": "2026-12-02T11:27:48Z",
+    "operation_id": "96c50ef0-2103-4532-834c-ab47ef4c7ccc",
+    "decision": "ALLOW",
+    "tx": "https://robinhoodchain.blockscout.com/tx/0xcb2807dfdb3b93703d7be709ec80fd0e56338b7b082821d24a09c29a2605e2fb"
+  },
+  "refuse_merchant": {
+    "at": "2026-12-02T11:27:51Z",
+    "operation_id": "d1268fa1-4414-4eec-8bc7-31c0819c35eb",
+    "decision": "DENY",
+    "reason_code": "PS_PAY_004",
+    "message": "0x000000000000000000000000000000000000dead is not on the policy's merchant list.",
+    "signed": false
+  },
+  "refuse_amount": {
+    "at": "2026-12-02T11:27:51Z",
+    "operation_id": "10923dcd-c132-4729-9f98-1a76a1055922",
+    "decision": "DENY",
+    "reason_code": "PS_PAY_007",
+    "message": "$0.10 is above the $0.05 per-payment maximum.",
+    "signed": false
+  },
+  "pay": {
+    "at": "2026-12-02T12:22:06Z",
+    "status": 200,
+    "operation_id": "9c0044f6-7082-4da8-b6ca-f3afad829e7c",
+    "decision": "ALLOW",
+    "tx": "https://robinhoodchain.blockscout.com/tx/0x7189554ccf1fbcc757841abbd5f708ebaa3b8142bbc9d66d497901a250c61e8d",
+    "usdg_spent_units": "17682"
+  }
+}

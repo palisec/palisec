@@ -119,6 +119,10 @@ export default function X402DocsPage() {
         <li>The agent&apos;s key and the recovery key together can still sign without Palisec, as for any transaction, until the account is <Link href="/docs/treasury-guard#fully-bound">fully bound</Link>.</li>
         <li>A held payment must be approved before its signature expires (at most five minutes with Tender); otherwise the agent asks again.</li>
       </ul>
+      <p>
+        Run end to end on a fresh demo account on mainnet, with refusals, decision IDs and the settlement transaction:{" "}
+        <Link href="/proof/x402-payments">x402 payments proof</Link>.
+      </p>
     </DocArticle>
   );
 }
