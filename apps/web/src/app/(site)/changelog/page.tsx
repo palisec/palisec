@@ -12,6 +12,14 @@ export const metadata: Metadata = {
 
 const ENTRIES = [
   {
+    version: "1.18.2",
+    date: "2026-12-02",
+    tag: "Holder votes",
+    changes: [
+      "The holder votes demo token HVDEMO (0x0b7d…9513) is source verified on Blockscout from the source and compiler settings in the Palisec repository; /proof/holder-votes links both.",
+    ],
+  },
+  {
     version: "1.18.1",
     date: "2026-12-02",
     tag: "Token safety",

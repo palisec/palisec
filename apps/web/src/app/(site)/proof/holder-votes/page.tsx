@@ -52,7 +52,10 @@ export default function HolderVotesProofPage() {
       result: <Result kind="allowed">{`Policy v${R.policy.version}`}</Result>,
       body: (
         <>
-          A demo token, HVDEMO {addr(R.token.address)} (fixed supply, no owner; its source is in the Palisec repository), and a fresh Safe {addr(R.account)} with three owners (the
+          A demo token, HVDEMO {addr(R.token.address)} (fixed supply, no owner; source{" "}
+          <a href={`${EXPLORER}/address/${R.token.address}?tab=contract`} target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">verified on Blockscout ↗</a>, a partial match
+          because the build carries no metadata hash, and{" "}
+          <a href="https://github.com/palisec/palisec/blob/main/apps/web/scripts/demo-token/HolderVoteDemoToken.sol" target="_blank" rel="noopener noreferrer" className="text-aqua hover:underline">in the Palisec repository ↗</a>), and a fresh Safe {addr(R.account)} with three owners (the
           agent&apos;s key, Palisec&apos;s co-signer {addr(R.cosigner)}, the demo owner), two signatures needed, holding 10,000 HVDEMO. Its treasury guard lets it
           sell at most {hv(R.policy.daily_sell_cap)} a day, through one venue {addr(R.policy.venue)}, and is locked until {utc(R.policy.locked_until)}.{" "}
           {tx(R.token.tx, "token deployed")} · {tx(R.safe.tx, "Safe created")} · {tx(R.safe.tokens_tx, "tokens in")}
